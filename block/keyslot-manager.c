@@ -230,7 +230,7 @@ EXPORT_SYMBOL_GPL(blk_ksm_get_slot_idx);
  *	   allocated keyslot), or some other blk_status_t otherwise (and
  *	   keyslot is set to NULL).
  */
-blk_status_t blk_ksm_get_slot_for_key(struct blk_keyslot_manager *ksm,
+blk_status_t __nocfi blk_ksm_get_slot_for_key(struct blk_keyslot_manager *ksm,
 				      const struct blk_crypto_key *key,
 				      struct blk_ksm_keyslot **slot_ptr)
 {
@@ -355,7 +355,7 @@ bool blk_ksm_crypto_cfg_supported(struct blk_keyslot_manager *ksm,
  * device that can be either a real device or the blk-crypto-fallback "device".
  * It is used only by blk_crypto_evict_key(); see that function for details.
  */
-int blk_ksm_evict_key(struct blk_keyslot_manager *ksm,
+int __nocfi blk_ksm_evict_key(struct blk_keyslot_manager *ksm,
 		      const struct blk_crypto_key *key)
 {
 	struct blk_ksm_keyslot *slot;
@@ -410,7 +410,7 @@ out:
  *
  * Context: Process context. Takes and releases ksm->lock.
  */
-void blk_ksm_reprogram_all_keys(struct blk_keyslot_manager *ksm)
+void __nocfi blk_ksm_reprogram_all_keys(struct blk_keyslot_manager *ksm)
 {
 	unsigned int slot;
 
@@ -476,7 +476,7 @@ void blk_ksm_unregister(struct request_queue *q)
  * Return: 0 on success, -EOPNOTSUPP if hardware-wrapped keys are unsupported,
  *	   or another -errno code.
  */
-int blk_ksm_derive_raw_secret(struct blk_keyslot_manager *ksm,
+int __nocfi blk_ksm_derive_raw_secret(struct blk_keyslot_manager *ksm,
 			      const u8 *wrapped_key,
 			      unsigned int wrapped_key_size,
 			      u8 *secret, unsigned int secret_size)

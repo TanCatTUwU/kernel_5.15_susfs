@@ -196,7 +196,7 @@ static void __nocfi __apply_alternatives(struct alt_region *region, bool is_modu
  * We might be patching the stop_machine state machine, so implement a
  * really simple polling protocol here.
  */
-static int __apply_alternatives_multi_stop(void *unused)
+static int __nocfi __apply_alternatives_multi_stop(void *unused)
 {
 	struct alt_region region = {
 		.begin	= (struct alt_instr *)__alt_instructions,

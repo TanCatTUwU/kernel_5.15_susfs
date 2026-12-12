@@ -1400,7 +1400,7 @@ static void __invalidate_bh_lrus(struct bh_lru *b)
  * This doesn't race because it runs in each cpu either in irq
  * or with preempt disabled.
  */
-static void invalidate_bh_lru(void *arg)
+static void __nocfi invalidate_bh_lru(void *arg)
 {
 	struct bh_lru *b = &get_cpu_var(bh_lrus);
 

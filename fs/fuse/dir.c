@@ -23,6 +23,9 @@
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <trace/hooks/tmpfile.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs.h>
+#endif
 
 #include "../internal.h"
 
@@ -611,8 +614,13 @@ static struct dentry *fuse_lookup(struct inode *dir, struct dentry *entry,
 			       fuse_lookup_initialize, fuse_lookup_backing,
 			       fuse_lookup_finalize,
 			       dir, entry, flags);
-	if (fer.ret)
+	if (fer.ret) {
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (!IS_ERR(fer.result))
+			susfs_check_and_mark_fuse_dentry(fer.result ? fer.result : entry);
+#endif
 		return fer.result;
+	}
 #endif
 
 	if (fuse_is_bad(dir))
@@ -646,6 +654,9 @@ static struct dentry *fuse_lookup(struct inode *dir, struct dentry *entry,
 
 	if (inode)
 		fuse_advise_use_readdirplus(dir);
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	susfs_check_and_mark_fuse_dentry(entry);
+#endif
 	return newent;
 
  out_iput:

@@ -9,6 +9,8 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#define find_vma __inline_find_vma
+
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/backing-dev.h>
@@ -2325,6 +2327,15 @@ struct vm_area_struct *__find_vma(struct mm_struct *mm, unsigned long addr)
 }
 
 EXPORT_SYMBOL(__find_vma);
+
+#undef find_vma
+struct vm_area_struct *find_vma(struct mm_struct *mm, unsigned long addr);
+
+noinline struct vm_area_struct *find_vma(struct mm_struct *mm, unsigned long addr)
+{
+	mmap_assert_locked(mm);
+	return __find_vma(mm, addr);
+}
 
 /*
  * Same as find_vma, but also return a pointer to the previous VMA in *pprev.

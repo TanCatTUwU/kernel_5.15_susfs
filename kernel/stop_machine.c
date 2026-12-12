@@ -201,7 +201,7 @@ notrace void __weak stop_machine_yield(const struct cpumask *cpumask)
 }
 
 /* This is the cpu_stop function which stops the CPU. */
-static int multi_cpu_stop(void *data)
+static int __nocfi multi_cpu_stop(void *data)
 {
 	struct multi_stop_data *msdata = data;
 	enum multi_stop_state newstate, curstate = MULTI_STOP_NONE;

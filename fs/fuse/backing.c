@@ -10,6 +10,9 @@
 #include <linux/filter.h>
 #include <linux/fs_stack.h>
 #include <linux/namei.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs.h>
+#endif
 
 #include "../internal.h"
 
@@ -2327,8 +2330,8 @@ static int filldir(struct dir_context *ctx, const char *name, int namelen,
 	return 0;
 }
 
-static int parse_dirfile(char *buf, size_t nbytes, struct dir_context *ctx,
-		loff_t next_offset)
+static int parse_dirfile(char *buf, size_t nbytes, struct file *file,
+		struct dir_context *ctx, loff_t next_offset)
 {
 	char *buffstart = buf;
 
@@ -2344,6 +2347,18 @@ static int parse_dirfile(char *buf, size_t nbytes, struct dir_context *ctx,
 			return -EIO;
 
 		ctx->pos = dirent->off;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+		if (!susfs_is_fuse_dirent_sus_path(file, dirent->name, dirent->namelen)) {
+			if (!dir_emit(ctx, dirent->name, dirent->namelen, dirent->ino,
+					dirent->type)) {
+				// If we can't make any progress, user buffer is too small
+				if (buf == buffstart)
+					return -EINVAL;
+				else
+					return 0;
+			}
+		}
+#else
 		if (!dir_emit(ctx, dirent->name, dirent->namelen, dirent->ino,
 				dirent->type)) {
 			// If we can't make any progress, user buffer is too small
@@ -2352,6 +2367,7 @@ static int parse_dirfile(char *buf, size_t nbytes, struct dir_context *ctx,
 			else
 				return 0;
 		}
+#endif
 
 		buf += reclen;
 		nbytes -= reclen;
@@ -2403,7 +2419,7 @@ void *fuse_readdir_finalize(struct fuse_bpf_args *fa,
 	struct file *backing_dir = ff->backing_file;
 	int err = 0;
 
-	err = parse_dirfile(fa->out_args[1].value, fa->out_args[1].size, ctx, fro->offset);
+	err = parse_dirfile(fa->out_args[1].value, fa->out_args[1].size, file, ctx, fro->offset);
 	*force_again = !!fro->again;
 	if (*force_again && !*allow_force)
 		err = -EINVAL;

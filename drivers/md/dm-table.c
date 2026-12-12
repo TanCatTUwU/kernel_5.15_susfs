@@ -1214,7 +1214,7 @@ static int dm_keyslot_evict_callback(struct dm_target *ti, struct dm_dev *dev,
  * When an inline encryption key is evicted from a device-mapper device, evict
  * it from all the underlying devices.
  */
-static int dm_keyslot_evict(struct blk_keyslot_manager *ksm,
+static int __nocfi dm_keyslot_evict(struct blk_keyslot_manager *ksm,
 			    const struct blk_crypto_key *key, unsigned int slot)
 {
 	struct dm_keyslot_manager *dksm = container_of(ksm,
@@ -1248,7 +1248,7 @@ struct dm_derive_raw_secret_args {
 	int err;
 };
 
-static int dm_derive_raw_secret_callback(struct dm_target *ti,
+static int __nocfi dm_derive_raw_secret_callback(struct dm_target *ti,
 					 struct dm_dev *dev, sector_t start,
 					 sector_t len, void *data)
 {
@@ -1276,7 +1276,7 @@ static int dm_derive_raw_secret_callback(struct dm_target *ti,
  * raw_secret can exist for a particular wrappedkey, retrieve it only from the
  * first device that supports derive_raw_secret().
  */
-static int dm_derive_raw_secret(struct blk_keyslot_manager *ksm,
+static int __nocfi dm_derive_raw_secret(struct blk_keyslot_manager *ksm,
 				const u8 *wrapped_key,
 				unsigned int wrapped_key_size,
 				u8 *secret, unsigned int secret_size)

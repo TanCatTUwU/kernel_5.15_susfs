@@ -12,6 +12,9 @@
 #include <linux/posix_acl.h>
 #include <linux/pagemap.h>
 #include <linux/highmem.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs.h>
+#endif
 
 static bool fuse_use_readdirplus(struct inode *dir, struct dir_context *ctx)
 {
@@ -125,6 +128,10 @@ static bool fuse_emit(struct file *file, struct dir_context *ctx,
 	if (ff->open_flags & FOPEN_CACHE_DIR)
 		fuse_add_dirent_to_cache(file, dirent, ctx->pos);
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (susfs_is_fuse_dirent_sus_path(file, dirent->name, dirent->namelen))
+		return true;
+#endif
 	return dir_emit(ctx, dirent->name, dirent->namelen, dirent->ino,
 			dirent->type);
 }
@@ -263,6 +270,9 @@ retry:
 	if (fc->readdirplus_auto)
 		set_bit(FUSE_I_INIT_RDPLUS, &get_fuse_inode(inode)->state);
 	fuse_change_entry_timeout(dentry, o);
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	susfs_check_and_mark_fuse_dentry(dentry);
+#endif
 
 	dput(dentry);
 	return 0;
@@ -393,7 +403,8 @@ enum fuse_parse_result {
 	FOUND_ALL,
 };
 
-static enum fuse_parse_result fuse_parse_cache(struct fuse_file *ff,
+static enum fuse_parse_result fuse_parse_cache(struct file *file,
+					       struct fuse_file *ff,
 					       void *addr, unsigned int size,
 					       struct dir_context *ctx)
 {
@@ -421,9 +432,17 @@ static enum fuse_parse_result fuse_parse_cache(struct fuse_file *ff,
 
 		if (ff->readdir.pos == ctx->pos) {
 			res = FOUND_SOME;
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+			if (!susfs_is_fuse_dirent_sus_path(file, dirent->name, dirent->namelen)) {
+				if (!dir_emit(ctx, dirent->name, dirent->namelen,
+					      dirent->ino, dirent->type))
+					return FOUND_ALL;
+			}
+#else
 			if (!dir_emit(ctx, dirent->name, dirent->namelen,
 				      dirent->ino, dirent->type))
 				return FOUND_ALL;
+#endif
 			ctx->pos = dirent->off;
 		}
 		ff->readdir.pos = dirent->off;
@@ -562,7 +581,7 @@ retry_locked:
 	 * the page lock.
 	 */
 	addr = kmap(page);
-	res = fuse_parse_cache(ff, addr, size, ctx);
+	res = fuse_parse_cache(file, ff, addr, size, ctx);
 	kunmap(page);
 	unlock_page(page);
 	put_page(page);

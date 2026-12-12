@@ -50,11 +50,58 @@ alternative_if_not ARM64_HAS_PAN
 	restore_irq \tmp3
 alternative_else_nop_endif
 	.endm
+
+	.macro	uaccess_ttbr0_enter_guard, tag, saved, tmp1, tmp2, tmp3
+	mov	\saved, #0
+alternative_if_not ARM64_HAS_PAN
+	b	.Lttbr0_check_\tag
+alternative_else_nop_endif
+.Lttbr0_ready_\tag:
+	.endm
+
+	.macro	uaccess_ttbr0_exit_guard, tag, saved
+	cbnz	\saved, .Lttbr0_disable_\tag
+	.endm
+
+	.macro	uaccess_ttbr0_fixup_exit, tag, saved
+	cbz	\saved, 9999f
+	b	.Lttbr0_disable_\tag
+9999:
+	.endm
+
+	.macro	uaccess_ttbr0_guard_helpers, tag, saved, tmp1, tmp2, tmp3
+.Lttbr0_check_\tag:
+	mrs	\tmp1, ttbr0_el1
+	tst	\tmp1, #TTBR_ASID_MASK
+	b.ne	.Lttbr0_ready_\tag
+	get_current_task \tmp1
+	ldr	\tmp1, [\tmp1, #TSK_TI_TTBR0]
+	tst	\tmp1, #TTBR_ASID_MASK
+	b.eq	.Lttbr0_ready_\tag
+	mov	\saved, #1
+	uaccess_ttbr0_enable \tmp1, \tmp2, \tmp3
+	b	.Lttbr0_ready_\tag
+.Lttbr0_disable_\tag:
+	uaccess_ttbr0_disable \tmp1, \tmp2
+	ret
+	.endm
 #else
 	.macro	uaccess_ttbr0_disable, tmp1, tmp2
 	.endm
 
 	.macro	uaccess_ttbr0_enable, tmp1, tmp2, tmp3
+	.endm
+
+	.macro	uaccess_ttbr0_enter_guard, tag, saved, tmp1, tmp2, tmp3
+	.endm
+
+	.macro	uaccess_ttbr0_exit_guard, tag, saved
+	.endm
+
+	.macro	uaccess_ttbr0_fixup_exit, tag, saved
+	.endm
+
+	.macro	uaccess_ttbr0_guard_helpers, tag, saved, tmp1, tmp2, tmp3
 	.endm
 #endif
 

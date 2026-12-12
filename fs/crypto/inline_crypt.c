@@ -213,7 +213,7 @@ void fscrypt_destroy_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
 	}
 }
 
-int fscrypt_derive_raw_secret(struct super_block *sb,
+int __nocfi fscrypt_derive_raw_secret(struct super_block *sb,
 			      const u8 *wrapped_key,
 			      unsigned int wrapped_key_size,
 			      u8 *raw_secret, unsigned int raw_secret_size)

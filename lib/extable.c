@@ -88,7 +88,7 @@ void trim_init_extable(struct module *m)
 }
 #endif /* CONFIG_MODULES */
 
-static int cmp_ex_search(const void *key, const void *elt)
+static int __nocfi cmp_ex_search(const void *key, const void *elt)
 {
 	const struct exception_table_entry *_elt = elt;
 	unsigned long _key = *(unsigned long *)key;
@@ -113,6 +113,6 @@ search_extable(const struct exception_table_entry *base,
 	       const size_t num,
 	       unsigned long value)
 {
-	return bsearch(&value, base, num,
+	return __inline_bsearch(&value, base, num,
 		       sizeof(struct exception_table_entry), cmp_ex_search);
 }

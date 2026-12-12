@@ -55,11 +55,14 @@
 end	.req	x5
 srcin	.req	x15
 SYM_FUNC_START(__arch_copy_from_user)
+	uaccess_ttbr0_enter_guard from_user, x16, x3, x4, x6
 	add	end, x0, x2
 	mov	srcin, x1
 #include "copy_template.S"
 	mov	x0, #0				// Nothing to copy
+	uaccess_ttbr0_exit_guard from_user, x16
 	ret
+	uaccess_ttbr0_guard_helpers from_user, x16, x3, x4, x6
 SYM_FUNC_END(__arch_copy_from_user)
 EXPORT_SYMBOL(__arch_copy_from_user)
 
@@ -71,5 +74,6 @@ EXPORT_SYMBOL(__arch_copy_from_user)
 USER(9998f, ldtrb tmp1w, [srcin])
 	strb	tmp1w, [dst], #1
 9998:	sub	x0, end, dst			// bytes not copied
+	uaccess_ttbr0_fixup_exit from_user, x16
 	ret
 	.previous

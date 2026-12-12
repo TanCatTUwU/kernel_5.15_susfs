@@ -25,10 +25,7 @@
 
 static inline void handle_cfi_failure(void *ptr)
 {
-	if (IS_ENABLED(CONFIG_CFI_PERMISSIVE))
-		WARN_RATELIMIT(1, "CFI failure (target: %pS):\n", ptr);
-	else
-		panic("CFI failure (target: %pS)\n", ptr);
+	WARN_RATELIMIT(1, "CFI failure (target: %pS):\n", ptr);
 }
 
 #ifdef CONFIG_MODULES
@@ -143,7 +140,7 @@ static void prepare_next_shadow(const struct cfi_shadow __rcu *prev,
 	}
 }
 
-static void add_module_to_shadow(struct cfi_shadow *s, struct module *mod,
+static void __nocfi add_module_to_shadow(struct cfi_shadow *s, struct module *mod,
 			unsigned long min_addr, unsigned long max_addr)
 {
 	int check_index;
@@ -171,7 +168,7 @@ static void add_module_to_shadow(struct cfi_shadow *s, struct module *mod,
 	}
 }
 
-static void remove_module_from_shadow(struct cfi_shadow *s, struct module *mod,
+static void __nocfi remove_module_from_shadow(struct cfi_shadow *s, struct module *mod,
 		unsigned long min_addr, unsigned long max_addr)
 {
 	unsigned long ptr;
@@ -194,7 +191,7 @@ static void free_shadow(struct rcu_head *rcu)
 typedef void (*update_shadow_fn)(struct cfi_shadow *, struct module *,
 			unsigned long min_addr, unsigned long max_addr);
 
-static void update_shadow(struct module *mod, unsigned long base_addr,
+static void __nocfi update_shadow(struct module *mod, unsigned long base_addr,
 		update_shadow_fn fn)
 {
 	struct cfi_shadow *prev;
@@ -345,8 +342,14 @@ EXPORT_SYMBOL(__cfi_slowpath_diag);
 
 #endif /* CONFIG_MODULES */
 
-void cfi_failure_handler(void *data, void *ptr, void *vtable)
+void __ubsan_handle_cfi_check_fail(void *data, void *ptr, void *vtable)
 {
 	handle_cfi_failure(ptr);
 }
-EXPORT_SYMBOL(cfi_failure_handler);
+EXPORT_SYMBOL(__ubsan_handle_cfi_check_fail);
+
+void __ubsan_handle_cfi_check_fail_abort(void *data, void *ptr, void *vtable)
+{
+	handle_cfi_failure(ptr);
+}
+EXPORT_SYMBOL(__ubsan_handle_cfi_check_fail_abort);
