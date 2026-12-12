@@ -1,150 +1,116 @@
-# How do I submit patches to Android Common Kernels
+# Zepharo R10 — Redmi Note 12 4G (`tapas`) Modded Kernel
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-not a persuasive case.
+Custom **Linux 5.15.216** kernel source forked from [topnotchfreaks/kernel_msm-5.15 (`zepharo`)](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) (commit [`d246c8c17548`](https://github.com/topnotchfreaks/kernel_msm-5.15/commit/d246c8c17548bb1a2756092cabf34d11eedcde8c)) for **Redmi Note 12 4G (`tapas` / `SM6225-AD` Snapdragon 685 / Adreno 610)**, featuring integrated **BakaSU + SUSFS v2.4.0**, **Baseband Guard**, **GKI KMI parity + CFI/SELinux hardening**, **built-in CPU/GPU thermal throttling bypass**, and **Adreno 610 undervolt / overclock tuning**.
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+---
 
-# Common Kernel patch requirements
+## ✨ Key Features
 
-- All patches must conform to the Linux kernel coding standards and pass `scripts/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+### 🔐 Root, Stealth & Security
+- **BakaSU (`v4.2.0-rc3` / `35262`)** — Integrated inline under `drivers/kernelsu/` (`7b65bde0` base) with RCU-synchronized `backup_sepolicy` cleanup and SELinux hiding hooks.
+- **SUSFS `v2.4.0`** — Full kernel-side stealth integration (`SUS_PATH`, `SUS_MOUNT`, `SUS_KSTAT`, `SPOOF_UNAME`, `HIDE_KSU_SUSFS_SYMBOLS`, `SPOOF_CMDLINE_OR_BOOTCONFIG`, `OPEN_REDIRECT`, `SUS_MAP`, FUSE dirent filtering, `getpriority`/`ioprio` UID filtering, and `selinux_hide` type isolation).
+- **Baseband Guard (`CONFIG_BBG`)** — Enabled in the security LSM chain (`baseband_guard`) for partition/boot integrity protection.
+- **GKI KMI & CFI Hardening**:
+  - Verified **`15,543 / 15,543`** exported `vmlinux.symvers` CRC parity against stock GKI symbols.
+  - Clang CFI (`CONFIG_CFI_CLANG=y`, `CONFIG_CFI_CLANG_SHADOW=y`) & ThinLTO symbol normalization in `kernel/kallsyms.c`, exported `find_vma`, `__nocfi` vendor hook guards (`alternative.c`, `stop_machine.c`, `bsearch.c`, `extable.c`, `keyslot-manager.c`, `dm-table.c`, `drm_modes.c`, `dcache.c`, `buffer.c`, `super.c`, `inline_crypt.c`), and TTBR0 uaccess guards.
+  - **Plain-text Ramoops** in `khaje-stock_defconfig` (`CONFIG_PSTORE_DEFLATE_COMPRESS` disabled for readable crash logs).
 
-Additional requirements are listed below based on patch type
+### ⚡ Thermal Throttling Bypass (`tapas_oc`)
+Built directly into kernel power QoS, cpufreq, thermal core, and arch topology (`kernel/power/qos.c`, `drivers/cpufreq/cpufreq.c`, `drivers/thermal/thermal_helpers.c`, `drivers/thermal/thermal_sysfs.c`, `drivers/base/arch_topology.c`):
+- Controlled live via `/sys/kernel/tapas_oc/thermal_bypass` (`1` enabled by default, runtime toggleable `0`/`1`).
+- Bypasses thermal cooling caps across `freq_qos`, `cpufreq_set_policy` (including `msm_performance` / `cpu_limits` clamps), `thermal_cdev_update`, thermal `cur_state` writes, and `topology_set_thermal_pressure`.
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+### 🚀 CPU / GPU Clocks, Safe Undervolt & OC (`tapas_tune` + KSU Module)
+Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boot module in `tapas_oc/`:
+- **CPU Clocks (`SM6225-AD`)**:
+  - **Gold Cluster (`policy4`)**: sustained `2803.2 MHz` (`2.80 GHz`)
+  - **Silver Cluster (`policy0`)**: sustained `1900.8 MHz` (XPU OSM LUT hardware ceiling)
+- **GPU (`5900000.qcom,kgsl-3d0` / Adreno 610)**:
+  - **Safe `1260 MHz` Undervolt (Default)**: `GPU_MAX=1260000000`, `GPU_UV=384` (`TURBO` corner, down from stock `464` `SUPER_TURBO`); `416` (`TURBO_NO_CPR`) conservative step also supported.
+  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` @ `464`.
+- **Runtime Control (`/proc/tapas_tune`)**:
+  ```sh
+  cat /proc/tapas_tune
+  echo "uv 384" > /proc/tapas_tune          # Set 1260 MHz corner (384 / 416 / 464)
+  echo "oc 1324800000" > /proc/tapas_tune   # Unlock GPU OC frequency (Hz)
+  echo "bypass 1" > /proc/tapas_tune        # Toggle thermal QoS bypass hooks
+  ```
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - Example:
-        - if the upstream commit message is
+---
+
+## 📦 Release Variants
+
+| Release | Thermal Bypass | Contents |
+|---------|----------------|----------|
+| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0.zip` (`1260 MHz @ 384` UV + `BYPASS=1`) |
+| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image` |
+
+---
+
+## 📊 Verified Benchmarks (`Redmi Note 12 4G / tapas`)
+
+Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot render, checksum `0xdc8235843c9be9db`):
+
+| Profile | GPU Clock / Corner | Solo Render | Dual CPU+GPU Thermal Stress (450 frames) | Peak Temps |
+|---------|-------------------|-------------|------------------------------------------|------------|
+| **Stock Voltage** | `1260.0 MHz @ 464` | `32.65–32.80 ms` | — | — |
+| **Safe UV (Conservative)** | `1260.0 MHz @ 416` | `32.55–32.72 ms` | — | — |
+| **Safe UV (Default)** | `1260.0 MHz @ 384` | `32.70–32.80 ms` | **`31.64–31.66 ms`** (zero throttling) | `89.9°C` CPU / `77.6°C` GPU |
+| **OC Step 1** | `1286.4 MHz @ 464` | `32.06 ms` | — | — |
+| **OC Step 2** | `1305.6 MHz @ 464` | `31.64 ms` | — | — |
+| **Verified Daily OC** | `1324.8 MHz @ 464` | `31.27 ms` | **`30.10–30.48 ms`** | `85.7°C` CPU / `76.4°C` GPU |
+| **Max Verified OC** | `1344.0 MHz @ 464` | `30.79 ms` | — | — |
+
+---
+
+## 📁 Repository Layout
+
+| Path | Description |
+|------|-------------|
+| `drivers/kernelsu/` | Inline BakaSU `v4.2.0-rc3` (`35262`) kernel driver with SUSFS & SELinux hardening |
+| `fs/susfs.c`, `include/linux/susfs*.h` | SUSFS `v2.4.0` core & headers |
+| `baseband-guard/` | Baseband Guard LSM integration |
+| `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
+| `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
+| `tapas_oc/` | Persistent KernelSU boot module template (`module.prop`, `config.conf`, `service.sh`, `skip_mount`) |
+| `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
+
+---
+
+## 🛠️ Building Locally
+
+### 1. Build Kernel `Image` (LLVM / Clang)
+```bash
+mkdir -p out
+cp kernel.config out/.config
+
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image
 ```
-        important patch from upstream
+*(Or start from `arch/arm64/configs/gki_defconfig` / `khaje-stock_defconfig` fragments if building a full GKI release with `LTO=full`.)*
 
-        This is the detailed description of the important patch
+### 2. Build `tapas_tune.ko` & Package `tapas_oc` KSU Module
+```bash
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- M=$PWD/tapas_tune modules
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+cp tapas_tune/tapas_tune.ko tapas_oc/tapas_tune.ko
+cd tapas_oc && zip -r9 ../tapas_oc_ksu.zip *
 ```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+Edit `tapas_oc/config.conf` to switch between default `1260 MHz` undervolt (`GPU_MAX=1260000000`, `GPU_UV=384`, `BYPASS=1`) or `1324.8 MHz` OC (`GPU_MAX=1324800000`, `GPU_UV=464`, `BYPASS=1`).
 
-        This is the detailed description of the important patch
+---
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+## 🌿 Branches
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+- **`main`** *(default)* — Full modded `5.15.216-Zepharo-R10` kernel source (`d246c8c17548` base), `tapas_tune`, and `tapas_oc` module.
+- **`zepharo`** — Upstream [`topnotchfreaks/kernel_msm-5.15` `zepharo`](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) branch.
+- **`builder`** — GitHub Actions CI workflows (`Build kernels`, `Advanced Build`, `YASK`).
+- **`codelinaro` / `google` / `topnotchfreaks` / `zephyr`** — Forked upstream branches preserved intact.
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+## 🙏 Credits
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
-
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
+- **[topnotchfreaks](https://github.com/topnotchfreaks/kernel_msm-5.15)** — `Zepharo R10` `5.15.216` kernel base
+- **BakaSU** (`v4.2.0-rc3`) & **KernelSU** contributors
+- **simonpunk** — `SUSFS v2.4.0`
+- **Baseband Guard** contributors
