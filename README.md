@@ -1,46 +1,116 @@
-# 🚀 Android Kernel Builder
-## ⚠️ Important Notice
+# Zepharo R10 — Redmi Note 12 4G (`tapas`) Modded Kernel
 
-This workflow is configured for specific devices. **You must modify the settings for your device** or it may not work properly.
-
-## 🔧 Quick Start
-
-1. **Fork this repository**
-2. Go to **Actions** tab → **"Build kernels"** workflow
-3. Click **"Run workflow"** and configure:
-
-### Workflow Settings
-
-| Setting | Description | Default |
-|---------|-------------|---------|
-| **Kernel source URL** | Your kernel repository URL | `https://github.com/topnotchfreaks/kernel_msm-5.15` |
-| **Kernel branch** | Branch to build from | `codelinaro` |
-| **Device** | Device name for defconfig | `gki` |
-| **Custom localversion** | Add custom version suffix | (empty) |
-| **Build KSU variant** | Include KernelSU version | `true` |
-| **LTO mode** | Optimization level | `thin` |
-
-4. **Wait for build** (20-40 minutes)
-5. **Download** the flashable ZIP from artifacts
-
-## 📱 Telegram Notifications (Optional)
-
-Get build results sent to Telegram:
-
-1. Create a bot with [@BotFather](https://t.me/BotFather)
-2. Get your chat ID from [@GetIDsBot](https://t.me/GetIDsBot)
-3. Add these secrets in repository **Settings** → **Secrets**:
-   - `TELEGRAM_BOT_TOKEN`
-   - `TELEGRAM_USER_ID`
-
-## 🤝 Credits
-
-- **@PhamtomK12** – Original builder
-- **@ssocozy** – Contributor  
-- **@NVG-064** – Contributor
-- **@ShirkNeko** – SUSFS integration
-- **@thewildjames** – Wild-KSU
+Custom **Linux 5.15.216** kernel source forked from [topnotchfreaks/kernel_msm-5.15 (`zepharo`)](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) (commit [`d246c8c17548`](https://github.com/topnotchfreaks/kernel_msm-5.15/commit/d246c8c17548bb1a2756092cabf34d11eedcde8c)) for **Redmi Note 12 4G (`tapas` / `SM6225-AD` Snapdragon 685 / Adreno 610)**, featuring integrated **BakaSU + SUSFS v2.4.0**, **Baseband Guard**, **GKI KMI parity + CFI/SELinux hardening**, **built-in CPU/GPU thermal throttling bypass**, and **Adreno 610 undervolt / overclock tuning**.
 
 ---
 
-**Ready to build? Hit that "Run workflow" button! 🎉**
+## ✨ Key Features
+
+### 🔐 Root, Stealth & Security
+- **BakaSU (`v4.2.0-rc3` / `35262`)** — Integrated inline under `drivers/kernelsu/` (`7b65bde0` base) with RCU-synchronized `backup_sepolicy` cleanup and SELinux hiding hooks.
+- **SUSFS `v2.4.0`** — Full kernel-side stealth integration (`SUS_PATH`, `SUS_MOUNT`, `SUS_KSTAT`, `SPOOF_UNAME`, `HIDE_KSU_SUSFS_SYMBOLS`, `SPOOF_CMDLINE_OR_BOOTCONFIG`, `OPEN_REDIRECT`, `SUS_MAP`, FUSE dirent filtering, `getpriority`/`ioprio` UID filtering, and `selinux_hide` type isolation).
+- **Baseband Guard (`CONFIG_BBG`)** — Enabled in the security LSM chain (`baseband_guard`) for partition/boot integrity protection.
+- **GKI KMI & CFI Hardening**:
+  - Verified **`15,543 / 15,543`** exported `vmlinux.symvers` CRC parity against stock GKI symbols.
+  - Clang CFI (`CONFIG_CFI_CLANG=y`, `CONFIG_CFI_CLANG_SHADOW=y`) & ThinLTO symbol normalization in `kernel/kallsyms.c`, exported `find_vma`, `__nocfi` vendor hook guards (`alternative.c`, `stop_machine.c`, `bsearch.c`, `extable.c`, `keyslot-manager.c`, `dm-table.c`, `drm_modes.c`, `dcache.c`, `buffer.c`, `super.c`, `inline_crypt.c`), and TTBR0 uaccess guards.
+  - **Plain-text Ramoops** in `khaje-stock_defconfig` (`CONFIG_PSTORE_DEFLATE_COMPRESS` disabled for readable crash logs).
+
+### ⚡ Thermal Throttling Bypass (`tapas_oc`)
+Built directly into kernel power QoS, cpufreq, thermal core, and arch topology (`kernel/power/qos.c`, `drivers/cpufreq/cpufreq.c`, `drivers/thermal/thermal_helpers.c`, `drivers/thermal/thermal_sysfs.c`, `drivers/base/arch_topology.c`):
+- Controlled live via `/sys/kernel/tapas_oc/thermal_bypass` (`1` enabled by default, runtime toggleable `0`/`1`).
+- Bypasses thermal cooling caps across `freq_qos`, `cpufreq_set_policy` (including `msm_performance` / `cpu_limits` clamps), `thermal_cdev_update`, thermal `cur_state` writes, and `topology_set_thermal_pressure`.
+
+### 🚀 CPU / GPU Clocks, Safe Undervolt & OC (`tapas_tune` + KSU Module)
+Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boot module in `tapas_oc/`:
+- **CPU Clocks (`SM6225-AD`)**:
+  - **Gold Cluster (`policy4`)**: sustained `2803.2 MHz` (`2.80 GHz`)
+  - **Silver Cluster (`policy0`)**: sustained `1900.8 MHz` (XPU OSM LUT hardware ceiling)
+- **GPU (`5900000.qcom,kgsl-3d0` / Adreno 610)**:
+  - **Safe `1260 MHz` Undervolt (Default)**: `GPU_MAX=1260000000`, `GPU_UV=384` (`TURBO` corner, down from stock `464` `SUPER_TURBO`); `416` (`TURBO_NO_CPR`) conservative step also supported.
+  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` @ `464`.
+- **Runtime Control (`/proc/tapas_tune`)**:
+  ```sh
+  cat /proc/tapas_tune
+  echo "uv 384" > /proc/tapas_tune          # Set 1260 MHz corner (384 / 416 / 464)
+  echo "oc 1324800000" > /proc/tapas_tune   # Unlock GPU OC frequency (Hz)
+  echo "bypass 1" > /proc/tapas_tune        # Toggle thermal QoS bypass hooks
+  ```
+
+---
+
+## 📦 Release Variants
+
+| Release | Thermal Bypass | Contents |
+|---------|----------------|----------|
+| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0.zip` (`1260 MHz @ 384` UV + `BYPASS=1`) |
+| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image` |
+
+---
+
+## 📊 Verified Benchmarks (`Redmi Note 12 4G / tapas`)
+
+Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot render, checksum `0xdc8235843c9be9db`):
+
+| Profile | GPU Clock / Corner | Solo Render | Dual CPU+GPU Thermal Stress (450 frames) | Peak Temps |
+|---------|-------------------|-------------|------------------------------------------|------------|
+| **Stock Voltage** | `1260.0 MHz @ 464` | `32.65–32.80 ms` | — | — |
+| **Safe UV (Conservative)** | `1260.0 MHz @ 416` | `32.55–32.72 ms` | — | — |
+| **Safe UV (Default)** | `1260.0 MHz @ 384` | `32.70–32.80 ms` | **`31.64–31.66 ms`** (zero throttling) | `89.9°C` CPU / `77.6°C` GPU |
+| **OC Step 1** | `1286.4 MHz @ 464` | `32.06 ms` | — | — |
+| **OC Step 2** | `1305.6 MHz @ 464` | `31.64 ms` | — | — |
+| **Verified Daily OC** | `1324.8 MHz @ 464` | `31.27 ms` | **`30.10–30.48 ms`** | `85.7°C` CPU / `76.4°C` GPU |
+| **Max Verified OC** | `1344.0 MHz @ 464` | `30.79 ms` | — | — |
+
+---
+
+## 📁 Repository Layout
+
+| Path | Description |
+|------|-------------|
+| `drivers/kernelsu/` | Inline BakaSU `v4.2.0-rc3` (`35262`) kernel driver with SUSFS & SELinux hardening |
+| `fs/susfs.c`, `include/linux/susfs*.h` | SUSFS `v2.4.0` core & headers |
+| `baseband-guard/` | Baseband Guard LSM integration |
+| `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
+| `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
+| `tapas_oc/` | Persistent KernelSU boot module template (`module.prop`, `config.conf`, `service.sh`, `skip_mount`) |
+| `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
+
+---
+
+## 🛠️ Building Locally
+
+### 1. Build Kernel `Image` (LLVM / Clang)
+```bash
+mkdir -p out
+cp kernel.config out/.config
+
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image
+```
+*(Or start from `arch/arm64/configs/gki_defconfig` / `khaje-stock_defconfig` fragments if building a full GKI release with `LTO=full`.)*
+
+### 2. Build `tapas_tune.ko` & Package `tapas_oc` KSU Module
+```bash
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
+make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- M=$PWD/tapas_tune modules
+
+cp tapas_tune/tapas_tune.ko tapas_oc/tapas_tune.ko
+cd tapas_oc && zip -r9 ../tapas_oc_ksu.zip *
+```
+Edit `tapas_oc/config.conf` to switch between default `1260 MHz` undervolt (`GPU_MAX=1260000000`, `GPU_UV=384`, `BYPASS=1`) or `1324.8 MHz` OC (`GPU_MAX=1324800000`, `GPU_UV=464`, `BYPASS=1`).
+
+---
+
+## 🌿 Branches
+
+- **`main`** *(default)* — Full modded `5.15.216-Zepharo-R10` kernel source (`d246c8c17548` base), `tapas_tune`, and `tapas_oc` module.
+- **`zepharo`** — Upstream [`topnotchfreaks/kernel_msm-5.15` `zepharo`](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) branch.
+- **`builder`** — GitHub Actions CI workflows (`Build kernels`, `Advanced Build`, `YASK`).
+- **`codelinaro` / `google` / `topnotchfreaks` / `zephyr`** — Forked upstream branches preserved intact.
+
+## 🙏 Credits
+
+- **[topnotchfreaks](https://github.com/topnotchfreaks/kernel_msm-5.15)** — `Zepharo R10` `5.15.216` kernel base
+- **BakaSU** (`v4.2.0-rc3`) & **KernelSU** contributors
+- **simonpunk** — `SUSFS v2.4.0`
+- **Baseband Guard** contributors
