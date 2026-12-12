@@ -37,9 +37,77 @@
 
 #include <linux/uaccess.h>
 #include <linux/export.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
 #include <trace/events/power.h>
 #undef CREATE_TRACE_POINT
 #include <trace/hooks/power.h>
+
+bool tapas_thermal_bypass = true;
+static struct freq_constraints *tapas_cpu0_qos;
+static struct freq_constraints *tapas_cpu4_qos;
+static unsigned int tapas_cpu0_max_khz = 1900800U;
+static unsigned int tapas_cpu4_max_khz = 2803200U;
+
+void tapas_register_cpu_qos(unsigned int cpu, struct freq_constraints *qos,
+			    unsigned int max_khz)
+{
+	if (!qos || !max_khz)
+		return;
+	if (cpu < 4) {
+		tapas_cpu0_qos = qos;
+		tapas_cpu0_max_khz = max_khz;
+	} else {
+		tapas_cpu4_qos = qos;
+		tapas_cpu4_max_khz = max_khz;
+	}
+}
+
+static s32 tapas_filter_freq_qos(const struct freq_qos_request *req, s32 val)
+{
+	if (!READ_ONCE(tapas_thermal_bypass) || !req || req->type != FREQ_QOS_MAX)
+		return val;
+	if (tapas_cpu0_qos && req->qos == tapas_cpu0_qos &&
+	    val >= 0 && val < (s32)tapas_cpu0_max_khz)
+		return FREQ_QOS_MAX_DEFAULT_VALUE;
+	if (tapas_cpu4_qos && req->qos == tapas_cpu4_qos &&
+	    val >= 0 && val < (s32)tapas_cpu4_max_khz)
+		return FREQ_QOS_MAX_DEFAULT_VALUE;
+	return val;
+}
+
+static ssize_t thermal_bypass_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", READ_ONCE(tapas_thermal_bypass) ? 1 : 0);
+}
+
+static ssize_t thermal_bypass_store(struct kobject *kobj,
+				    struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	bool val;
+
+	if (kstrtobool(buf, &val))
+		return -EINVAL;
+	WRITE_ONCE(tapas_thermal_bypass, val);
+	return count;
+}
+
+static struct kobj_attribute tapas_bypass_attr = __ATTR_RW(thermal_bypass);
+static struct kobject *tapas_oc_kobj;
+
+static int __init tapas_oc_sysfs_init(void)
+{
+	tapas_oc_kobj = kobject_create_and_add("tapas_oc", kernel_kobj);
+	if (tapas_oc_kobj &&
+	    sysfs_create_file(tapas_oc_kobj, &tapas_bypass_attr.attr)) {
+		kobject_put(tapas_oc_kobj);
+		tapas_oc_kobj = NULL;
+	}
+	return 0;
+}
+late_initcall(tapas_oc_sysfs_init);
 
 
 /*
@@ -498,6 +566,9 @@ int freq_qos_apply(struct freq_qos_request *req,
 {
 	int ret;
 
+	if (action != PM_QOS_REMOVE_REQ)
+		value = tapas_filter_freq_qos(req, value);
+
 	switch(req->type) {
 	case FREQ_QOS_MIN:
 		ret = pm_qos_update_target(&req->qos->min_freq, &req->pnode,
@@ -575,6 +646,7 @@ int freq_qos_update_request(struct freq_qos_request *req, s32 new_value)
 		return -EINVAL;
 
 	trace_android_vh_freq_qos_update_request(req, new_value);
+	new_value = tapas_filter_freq_qos(req, new_value);
 	if (req->pnode.prio == new_value)
 		return 0;
 

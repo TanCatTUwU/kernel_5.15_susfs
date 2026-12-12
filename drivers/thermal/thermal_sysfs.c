@@ -620,6 +620,15 @@ cur_state_store(struct device *dev, struct device_attribute *attr,
 	if ((long)state < 0)
 		return -EINVAL;
 
+	{
+		extern bool tapas_thermal_bypass;
+		extern bool tapas_is_bypassed_cdev(const char *type);
+
+		if (READ_ONCE(tapas_thermal_bypass) &&
+		    tapas_is_bypassed_cdev(cdev->type) && state > 0)
+			state = 0;
+	}
+
 	mutex_lock(&cdev->lock);
 
 	result = cdev->ops->set_cur_state(cdev, state);

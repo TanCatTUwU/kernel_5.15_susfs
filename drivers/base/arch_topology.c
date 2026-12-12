@@ -165,7 +165,11 @@ EXPORT_PER_CPU_SYMBOL_GPL(thermal_pressure);
 void topology_set_thermal_pressure(const struct cpumask *cpus,
 			       unsigned long th_pressure)
 {
+	extern bool tapas_thermal_bypass;
 	int cpu;
+
+	if (READ_ONCE(tapas_thermal_bypass))
+		th_pressure = 0;
 
 	for_each_cpu(cpu, cpus) {
 		WRITE_ONCE(per_cpu(thermal_pressure, cpu), th_pressure);

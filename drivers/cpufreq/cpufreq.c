@@ -1445,6 +1445,13 @@ static int cpufreq_online(unsigned int cpu)
 			policy->max_freq_req = NULL;
 			goto out_destroy_policy;
 		}
+		{
+			extern void tapas_register_cpu_qos(unsigned int cpu,
+							   struct freq_constraints *qos,
+							   unsigned int max_khz);
+			tapas_register_cpu_qos(policy->cpu, &policy->constraints,
+					       policy->cpuinfo.max_freq);
+		}
 
 		blocking_notifier_call_chain(&cpufreq_policy_notifier_list,
 				CPUFREQ_CREATE_POLICY, policy);

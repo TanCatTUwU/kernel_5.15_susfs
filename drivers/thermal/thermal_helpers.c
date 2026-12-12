@@ -23,6 +23,23 @@
 
 #include "thermal_core.h"
 
+extern bool tapas_thermal_bypass;
+
+bool tapas_is_bypassed_cdev(const char *type)
+{
+	if (!type)
+		return false;
+	return !strcmp(type, "gpu") ||
+	       !strncmp(type, "devfreq-5900000", 15) ||
+	       !strncmp(type, "cpufreq-cpu", 11) ||
+	       !strncmp(type, "cpu", 3) ||
+	       !strncmp(type, "pause-cpu", 9) ||
+	       !strncmp(type, "thermal-pause", 13) ||
+	       !strncmp(type, "lmh-cpu-vdd", 11) ||
+	       !strncmp(type, "cx-cdev-lvl", 11) ||
+	       !strncmp(type, "mx-cdev-lvl", 11);
+}
+
 int get_tz_trend(struct thermal_zone_device *tz, int trip)
 {
 	enum thermal_trend trend;
@@ -221,7 +238,15 @@ void __thermal_cdev_update(struct thermal_cooling_device *cdev)
  */
 void thermal_cdev_update(struct thermal_cooling_device *cdev)
 {
+	struct thermal_instance *instance;
+
 	mutex_lock(&cdev->lock);
+	if (READ_ONCE(tapas_thermal_bypass) && tapas_is_bypassed_cdev(cdev->type)) {
+		list_for_each_entry(instance, &cdev->thermal_instances, cdev_node) {
+			if (instance->target != THERMAL_NO_TARGET && instance->target > 0)
+				instance->target = 0;
+		}
+	}
 	if (!cdev->updated) {
 		__thermal_cdev_update(cdev);
 		cdev->updated = true;
