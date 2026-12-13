@@ -33,7 +33,7 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
   - **Silver Cluster (`policy0`)**: sustained `1900.8 MHz` (XPU OSM LUT hardware ceiling)
 - **GPU (`5900000.qcom,kgsl-3d0` / Adreno 610)**:
   - **Safe `1260 MHz` Undervolt (Default)**: `GPU_MAX=1260000000`, `GPU_UV=384` (`TURBO` corner, down from stock `464` `SUPER_TURBO`); `416` (`TURBO_NO_CPR`) conservative step also supported.
-  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` @ `464` (plus optional experimental `1363.2–1401.6 MHz` steps).
+  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` verified @ `464` (plus risk-gated extreme OC steps up to the `1800.0 MHz` PLL VCO ceiling in WebUI).
 - **Runtime Control (`/proc/tapas_tune`)**:
   ```sh
   cat /proc/tapas_tune

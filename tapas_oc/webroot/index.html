@@ -455,6 +455,95 @@
       color: var(--md-on-tertiary-container);
     }
 
+    .guard-banner-danger {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+
+    .option-extreme:not(.active) {
+      border-color: color-mix(in srgb, var(--md-error-container) 70%, var(--md-outline-variant));
+    }
+
+    .opt-tag-danger {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.56);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 30;
+    }
+
+    .dialog {
+      width: 100%;
+      max-width: 360px;
+      background: var(--md-surface-high);
+      color: var(--md-on-surface);
+      border-radius: 28px;
+      padding: 24px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+      border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+    }
+
+    .dialog-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+
+    .dialog-title {
+      margin: 12px 0 0;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--md-on-surface);
+    }
+
+    .dialog-body {
+      margin: 10px 0 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--md-on-surface-variant);
+    }
+
+    .dialog-actions {
+      margin-top: 20px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .dialog-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .dialog-btn-text {
+      background: transparent;
+      color: var(--md-primary);
+    }
+
+    .dialog-btn-danger {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+
     .actions {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -687,6 +776,9 @@
       <div id="ocGuardBanner" class="guard-banner hidden">
         Frequencies above 1260 MHz automatically lock <code>pwr[0]</code> to corner <strong>464 (SUPER_TURBO)</strong> for stability.
       </div>
+      <div id="ocExtremeBanner" class="guard-banner guard-banner-danger hidden">
+        <strong>Extreme OC (&gt;1344 MHz)</strong> exceeds verified Adreno 610 stability limits up to the <code>1800 MHz</code> PLL ceiling. Expect potential GPU hangs, artifacts, high heat, or sudden reboots; test with <strong>Apply Live Now</strong> before using <strong>Apply &amp; Save Boot</strong>.
+      </div>
     </section>
 
     <section class="actions">
@@ -716,6 +808,18 @@
     </section>
   </main>
 
+  <div id="riskDialog" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="riskTitle" onclick="if (event.target === this) cancelRiskOc()">
+    <div class="dialog">
+      <span class="dialog-pill">Silicon Limit Warning</span>
+      <h2 id="riskTitle" class="dialog-title">Unlock Extreme GPU OC?</h2>
+      <p id="riskBody" class="dialog-body"></p>
+      <div class="dialog-actions">
+        <button type="button" onclick="cancelRiskOc()" class="dialog-btn dialog-btn-text">Cancel</button>
+        <button type="button" onclick="confirmRiskOc()" class="dialog-btn dialog-btn-danger">Accept Risk</button>
+      </div>
+    </div>
+  </div>
+
   <div id="snackbar" class="snackbar hidden"></div>
 
   <script>
@@ -727,10 +831,22 @@
       { hz: 1286400000, label: '1286.4', tag: 'OC+1' },
       { hz: 1305600000, label: '1305.6', tag: 'OC+2' },
       { hz: 1324800000, label: '1324.8', tag: 'OC+3' },
-      { hz: 1344000000, label: '1344.0', tag: 'OC+4' },
-      { hz: 1363200000, label: '1363.2', tag: 'Exp+1' },
-      { hz: 1382400000, label: '1382.4', tag: 'Exp+2' },
-      { hz: 1401600000, label: '1401.6', tag: 'Exp+3' },
+      { hz: 1344000000, label: '1344.0', tag: 'Verified Max' },
+      { hz: 1363200000, label: '1363.2', tag: 'Risk OC' },
+      { hz: 1382400000, label: '1382.4', tag: 'Risk OC' },
+      { hz: 1401600000, label: '1401.6', tag: 'Risk OC' },
+      { hz: 1420800000, label: '1420.8', tag: 'Risk OC' },
+      { hz: 1440000000, label: '1440.0', tag: 'Risk OC' },
+      { hz: 1478400000, label: '1478.4', tag: 'Extreme' },
+      { hz: 1516800000, label: '1516.8', tag: 'Extreme' },
+      { hz: 1555200000, label: '1555.2', tag: 'Extreme' },
+      { hz: 1593600000, label: '1593.6', tag: 'Extreme' },
+      { hz: 1632000000, label: '1632.0', tag: 'Extreme' },
+      { hz: 1670400000, label: '1670.4', tag: 'Extreme' },
+      { hz: 1708800000, label: '1708.8', tag: 'Extreme' },
+      { hz: 1747200000, label: '1747.2', tag: 'Extreme' },
+      { hz: 1785600000, label: '1785.6', tag: 'Extreme' },
+      { hz: 1800000000, label: '1800.0', tag: 'PLL Limit' },
     ];
 
     const CORNER_NAMES = {
@@ -788,6 +904,7 @@
       temps: '-- / --',
       rawProc: '',
       activePreset: 'safe_uv',
+      pendingRiskHz: null,
       hasKsuBridge: typeof window.ksu !== 'undefined' && typeof window.ksu.exec === 'function',
     };
 
@@ -844,11 +961,12 @@
 
       document.getElementById('freqOptions').innerHTML = GPU_STEPS.map((s) => {
         const active = state.gpuHz === s.hz;
+        const extreme = s.hz > 1344000000;
         return `
-          <button type="button" onclick="selectGpu(${s.hz})" class="option ${active ? 'active' : ''}">
+          <button type="button" onclick="selectGpu(${s.hz})" class="option ${active ? 'active' : ''} ${extreme ? 'option-extreme' : ''}">
             <span class="opt-inline">
               <span class="opt-title">${s.label} MHz</span>
-              <span class="opt-tag">${s.tag}</span>
+              <span class="opt-tag ${extreme && !active ? 'opt-tag-danger' : ''}">${s.tag}</span>
             </span>
             <span>${checkMark(active)}</span>
           </button>`;
@@ -896,7 +1014,7 @@
       return null;
     }
 
-    function selectGpu(hz) {
+    function applyGpuSelection(hz) {
       state.gpuHz = hz;
       if (hz > 1260000000 && state.uv < 464) {
         state.uv = 464;
@@ -904,6 +1022,40 @@
       state.activePreset = detectPreset();
       toggleDropdown('ddFreq', false);
       render();
+    }
+
+    function openRiskDialog(hz) {
+      const mhz = (hz / 1e6).toFixed(1);
+      state.pendingRiskHz = hz;
+      document.getElementById('riskTitle').textContent = `Enable ${mhz} MHz Overclock?`;
+      document.getElementById('riskBody').textContent =
+        `${mhz} MHz pushes past the verified 1344.0 MHz Adreno 610 ceiling toward the 1800.0 MHz PLL VCO limit at corner 464. ` +
+        `This may cause immediate display artifacts, GPU lockups, thermal spikes, or kernel panic reboots. ` +
+        `Test stability with Apply Live Now before saving to boot.`;
+      document.getElementById('riskDialog').classList.remove('hidden');
+      showSnack(`Warning: ${mhz} MHz exceeds verified 1344 MHz GPU ceiling`);
+    }
+
+    function cancelRiskOc() {
+      state.pendingRiskHz = null;
+      document.getElementById('riskDialog').classList.add('hidden');
+    }
+
+    function confirmRiskOc() {
+      const hz = state.pendingRiskHz;
+      state.pendingRiskHz = null;
+      document.getElementById('riskDialog').classList.add('hidden');
+      if (!hz) return;
+      applyGpuSelection(hz);
+      showSnack(`Selected ${(hz / 1e6).toFixed(1)} MHz (test live before saving boot)`);
+    }
+
+    function selectGpu(hz) {
+      if (hz > 1344000000) {
+        openRiskDialog(hz);
+        return;
+      }
+      applyGpuSelection(hz);
     }
 
     function selectUv(corner) {
@@ -1163,6 +1315,7 @@
       document.getElementById('uvSelectedBadge').textContent = `${state.uv} · ${CORNER_NAMES[state.uv] || 'CUSTOM'}`;
       document.getElementById('govSelectedBadge').textContent = state.perfMode ? 'performance (Lock)' : (state.cpuGov === 'auto' ? `Auto (${state.liveGov})` : state.cpuGov);
       document.getElementById('ocGuardBanner').classList.toggle('hidden', state.gpuHz <= 1260000000);
+      document.getElementById('ocExtremeBanner').classList.toggle('hidden', state.gpuHz <= 1344000000);
       document.getElementById('procPreview').textContent = state.rawProc || 'Unavailable';
 
       buildDropdownOptions();

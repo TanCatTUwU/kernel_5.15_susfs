@@ -542,7 +542,7 @@ static ssize_t tapas_tune_write(struct file *file, const char __user *ubuf,
 	if (sscanf(buf, "uv %u", &val) == 1) {
 		apply_gpu_cfg(active_max_hz, val);
 	} else if (sscanf(buf, "oc %u", &val) == 1) {
-		if (val >= 320000000U && val <= 1600000000U)
+		if (val >= 320000000U && val <= 1800000000U)
 			apply_gpu_cfg(val, active_uv_corner);
 	} else if (sscanf(buf, "gpu_perf %u", &val) == 1) {
 		apply_gpu_perf(val != 0);
@@ -646,7 +646,7 @@ static int __init tapas_tune_init(void)
 		WRITE_ONCE(thermal_bypass_on, true);
 		enable_kprobes(true);
 	}
-	if (init_gpu_max >= 320000000U && init_gpu_max <= 1600000000U &&
+	if (init_gpu_max >= 320000000U && init_gpu_max <= 1800000000U &&
 	    (init_gpu_max != 1260000000U || init_uv != 464U)) {
 		apply_gpu_cfg(init_gpu_max, init_uv);
 	}
