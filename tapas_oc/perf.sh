@@ -229,7 +229,7 @@ for df in /sys/class/devfreq/*ddr* /sys/class/devfreq/*llcc* /sys/class/devfreq/
   fi
 done
 
-for st in /sys/devices/system/cpu/cpu*/cpuidle/state[2-9]/disable; do
+for st in /sys/devices/system/cpu/cpu*/cpuidle/state[1-9]/disable; do
   [ -w "$st" ] || continue
   if [ "$PERF_MODE" = "1" ]; then
     w "$st" 1
