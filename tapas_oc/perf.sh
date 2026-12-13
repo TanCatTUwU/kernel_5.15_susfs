@@ -178,12 +178,75 @@ else
   w /dev/cpuctl/foreground/cpu.uclamp.min "$(cat "$MODDIR/.saved_uclamp_fg" 2>/dev/null || echo 0)"
 fi
 
-for ufs in /sys/devices/platform/soc/*.ufshc/clkscale_enable /sys/bus/platform/drivers/ufshcd-qcom/*/clkscale_enable; do
-  [ -w "$ufs" ] || continue
+for ufs_dir in /sys/devices/platform/soc/*.ufshc /sys/bus/platform/drivers/ufshcd-qcom/*; do
+  [ -d "$ufs_dir" ] || continue
+  [ -w "$ufs_dir/clkscale_enable" ] && {
+    if [ "$PERF_MODE" = "1" ]; then
+      w "$ufs_dir/clkscale_enable" 0
+    else
+      w "$ufs_dir/clkscale_enable" 1
+    fi
+  }
+  [ -w "$ufs_dir/clkgate_enable" ] && {
+    sav_cg="$MODDIR/.saved_ufs_clkgate"
+    [ ! -f "$sav_cg" ] && [ -r "$ufs_dir/clkgate_enable" ] && cat "$ufs_dir/clkgate_enable" > "$sav_cg" 2>/dev/null
+    if [ "$PERF_MODE" = "1" ]; then
+      w "$ufs_dir/clkgate_enable" 0
+    else
+      w "$ufs_dir/clkgate_enable" "$(cat "$sav_cg" 2>/dev/null || echo 1)"
+    fi
+  }
+  [ -w "$ufs_dir/auto_hibern8" ] && {
+    sav_ah="$MODDIR/.saved_ufs_hibern8"
+    [ ! -f "$sav_ah" ] && [ -r "$ufs_dir/auto_hibern8" ] && cat "$ufs_dir/auto_hibern8" > "$sav_ah" 2>/dev/null
+    if [ "$PERF_MODE" = "1" ]; then
+      w "$ufs_dir/auto_hibern8" 0
+    else
+      ah_val=$(cat "$sav_ah" 2>/dev/null)
+      [ -n "$ah_val" ] && w "$ufs_dir/auto_hibern8" "$ah_val"
+    fi
+  }
+done
+
+save_and_set() {
+  node="$1"
+  sav="$2"
+  perf_val="$3"
+  [ -w "$node" ] || return 0
+  if [ ! -f "$sav" ] && [ -r "$node" ]; then
+    cat "$node" > "$sav" 2>/dev/null
+  fi
   if [ "$PERF_MODE" = "1" ]; then
-    w "$ufs" 0
+    w "$node" "$perf_val"
   else
-    w "$ufs" 1
+    orig=$(cat "$sav" 2>/dev/null)
+    [ -n "$orig" ] && w "$node" "$orig"
+  fi
+}
+
+save_and_set /proc/sys/vm/swappiness "$MODDIR/.saved_swappiness" 10
+save_and_set /proc/sys/vm/vfs_cache_pressure "$MODDIR/.saved_vfs_cache" 50
+save_and_set /proc/sys/vm/dirty_background_ratio "$MODDIR/.saved_dirty_bg" 20
+save_and_set /proc/sys/vm/dirty_ratio "$MODDIR/.saved_dirty_ratio" 40
+save_and_set /sys/module/rcutree/parameters/enable_rcu_lazy "$MODDIR/.saved_rcu_lazy" 0
+
+for fs in /sys/fs/f2fs/*/iostat_enable; do
+  [ -w "$fs" ] || continue
+  fname=${fs#/sys/fs/f2fs/}
+  fname=${fname%/iostat_enable}
+  save_and_set "$fs" "$MODDIR/.saved_f2fs_${fname}" 0
+done
+
+for dl in /sys/devices/system/cpu/cpu*/disable_limit; do
+  [ -w "$dl" ] || continue
+  dlcpu=${dl#/sys/devices/system/cpu/}
+  dlcpu=${dlcpu%/disable_limit}
+  sav_dl="$MODDIR/.saved_dlim_${dlcpu}"
+  [ ! -f "$sav_dl" ] && [ -r "$dl" ] && cat "$dl" > "$sav_dl" 2>/dev/null
+  if [ "$PERF_MODE" = "1" ] && [ "$BYPASS" = "1" ]; then
+    w "$dl" 1
+  else
+    w "$dl" "$(cat "$sav_dl" 2>/dev/null || echo 0)"
   fi
 done
 
@@ -206,7 +269,7 @@ for bus in /sys/devices/system/cpu/bus_dcvs/*; do
   fi
 done
 
-for df in /sys/class/devfreq/*ddr* /sys/class/devfreq/*llcc* /sys/class/devfreq/*l3* /sys/class/devfreq/*ufshc*; do
+for df in /sys/class/devfreq/*ddr* /sys/class/devfreq/*llcc* /sys/class/devfreq/*l3* /sys/class/devfreq/*ufshc* /sys/class/devfreq/*kgsl-busmon*; do
   [ -d "$df" ] || continue
   [ -w "$df/min_freq" ] || continue
   dfname=${df##*/}

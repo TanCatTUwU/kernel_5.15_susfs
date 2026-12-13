@@ -777,7 +777,7 @@
         Frequencies above 1260 MHz automatically lock <code>pwr[0]</code> to corner <strong>464 (SUPER_TURBO)</strong> for stability.
       </div>
       <div id="ocExtremeBanner" class="guard-banner guard-banner-danger hidden">
-        <strong>Extreme OC (&gt;1344 MHz)</strong> exceeds verified Adreno 610 stability limits up to the <code>1800 MHz</code> PLL ceiling. Expect potential GPU hangs, artifacts, high heat, or sudden reboots; test with <strong>Apply Live Now</strong> before using <strong>Apply &amp; Save Boot</strong>.
+        <strong>Extreme OC (&gt;1344 MHz)</strong> pushes past stock Adreno 610 limits up to the <code>1800 MHz</code> PLL ceiling. <code>1478.4 MHz</code> is the highest tested SM6225-AD bin; higher clocks (&ge;1593 MHz) can cause rendering corruption, app crashes, or reboots. Always verify with <strong>Apply Live Now</strong> before <strong>Apply &amp; Save Boot</strong>.
       </div>
     </section>
 
@@ -837,15 +837,15 @@
       { hz: 1401600000, label: '1401.6', tag: 'Risk OC' },
       { hz: 1420800000, label: '1420.8', tag: 'Risk OC' },
       { hz: 1440000000, label: '1440.0', tag: 'Risk OC' },
-      { hz: 1478400000, label: '1478.4', tag: 'Extreme' },
-      { hz: 1516800000, label: '1516.8', tag: 'Extreme' },
-      { hz: 1555200000, label: '1555.2', tag: 'Extreme' },
-      { hz: 1593600000, label: '1593.6', tag: 'Extreme' },
-      { hz: 1632000000, label: '1632.0', tag: 'Extreme' },
-      { hz: 1670400000, label: '1670.4', tag: 'Extreme' },
-      { hz: 1708800000, label: '1708.8', tag: 'Extreme' },
-      { hz: 1747200000, label: '1747.2', tag: 'Extreme' },
-      { hz: 1785600000, label: '1785.6', tag: 'Extreme' },
+      { hz: 1478400000, label: '1478.4', tag: 'Bench Peak' },
+      { hz: 1516800000, label: '1516.8', tag: 'Unsafe OC' },
+      { hz: 1555200000, label: '1555.2', tag: 'Unsafe OC' },
+      { hz: 1593600000, label: '1593.6', tag: 'Crash Risk' },
+      { hz: 1632000000, label: '1632.0', tag: 'Crash Risk' },
+      { hz: 1670400000, label: '1670.4', tag: 'Crash Risk' },
+      { hz: 1708800000, label: '1708.8', tag: 'Crash Risk' },
+      { hz: 1747200000, label: '1747.2', tag: 'Crash Risk' },
+      { hz: 1785600000, label: '1785.6', tag: 'Crash Risk' },
       { hz: 1800000000, label: '1800.0', tag: 'PLL Limit' },
     ];
 
@@ -1029,8 +1029,8 @@
       state.pendingRiskHz = hz;
       document.getElementById('riskTitle').textContent = `Enable ${mhz} MHz Overclock?`;
       document.getElementById('riskBody').textContent =
-        `${mhz} MHz pushes past the verified 1344.0 MHz Adreno 610 ceiling toward the 1800.0 MHz PLL VCO limit at corner 464. ` +
-        `This may cause immediate display artifacts, GPU lockups, thermal spikes, or kernel panic reboots. ` +
+        `${mhz} MHz pushes past the 1344.0 MHz Adreno 610 ceiling toward 1800.0 MHz at corner 464. ` +
+        `${hz > 1478400000 ? 'Bins above 1478.4 MHz (>=1593 MHz) are known to cause rendering errors, app crashes, or instant GPU hangs. ' : '1478.4 MHz is the highest tested bin on SM6225-AD, still above safe daily limits. '}` +
         `Test stability with Apply Live Now before saving to boot.`;
       document.getElementById('riskDialog').classList.remove('hidden');
       showSnack(`Warning: ${mhz} MHz exceeds verified 1344 MHz GPU ceiling`);
