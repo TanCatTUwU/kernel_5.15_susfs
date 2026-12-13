@@ -13,11 +13,11 @@ on:
       lto:
         description: "LLVM LTO mode"
         required: true
-        default: "full"
+        default: "thin"
         type: choice
         options:
-          - full
           - thin
+          - full
       opt_level:
         description: "Compiler optimization level"
         required: true
@@ -37,7 +37,7 @@ on:
           - no-thermal-bypass
 
 concurrency:
-  group: zepharo-r10-${{ github.ref }}-${{ inputs.lto || 'full' }}-${{ inputs.variant || 'both' }}
+  group: zepharo-r10-${{ github.ref }}-${{ inputs.lto || 'thin' }}-${{ inputs.variant || 'both' }}
   cancel-in-progress: true
 
 jobs:
@@ -55,15 +55,14 @@ jobs:
           ) }}
 
     env:
-      LTO_MODE: ${{ inputs.lto || 'full' }}
+      LTO_MODE: ${{ inputs.lto || 'thin' }}
       OPT_LEVEL: ${{ inputs.opt_level || 'O2' }}
 
     steps:
-      - name: Maximize disk and configure swap
+      - name: Configure swap and check runner resources
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo swapoff /ci-swapfile 2>/dev/null || true
-          sudo fallocate -l 12G /ci-swapfile
+          sudo fallocate -l 20G /ci-swapfile
           sudo chmod 600 /ci-swapfile
           sudo mkswap /ci-swapfile
           sudo swapon /ci-swapfile
@@ -150,7 +149,7 @@ jobs:
           export KBUILD_BUILD_USER=builder
           export KBUILD_BUILD_HOST=zepharo-ci
 
-          make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          nice -n 10 make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
             KCFLAGS="$EXTRA_CFLAGS" -j"$(nproc)" Image modules
 
           make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
