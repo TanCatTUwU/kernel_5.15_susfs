@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Performance controller</title>
+  <link rel="stylesheet" href="./internal/insets.css" />
+  <link rel="stylesheet" href="./internal/colors.css" />
+  <style>
+    :root {
+      --md-primary: var(--primary, #4f5b92);
+      --md-on-primary: var(--onPrimary, #ffffff);
+      --md-primary-container: var(--primaryContainer, #dde1ff);
+      --md-on-primary-container: var(--onPrimaryContainer, #06164b);
+      --md-secondary-container: var(--secondaryContainer, #dfe1f9);
+      --md-on-secondary-container: var(--onSecondaryContainer, #171b2c);
+      --md-tertiary-container: var(--tertiaryContainer, #ffd7f3);
+      --md-on-tertiary-container: var(--onTertiaryContainer, #2c1229);
+      --md-surface: var(--surface, var(--background, #fbf8ff));
+      --md-surface-low: var(--surfaceContainerLow, #f4f2fc);
+      --md-surface-container: var(--surfaceContainer, var(--tonalSurface, #eeecf6));
+      --md-surface-high: var(--surfaceContainerHigh, #e8e7f1);
+      --md-surface-highest: var(--surfaceContainerHighest, #e2e1eb);
+      --md-on-surface: var(--onSurface, var(--onBackground, #1b1b21));
+      --md-on-surface-variant: var(--onSurfaceVariant, #46464f);
+      --md-outline: var(--outline, #767680);
+      --md-outline-variant: var(--outlineVariant, #c6c5d0);
+      --md-error-container: var(--errorContainer, #ffdad6);
+      --md-on-error-container: var(--onErrorContainer, #410002);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --md-primary: var(--primary, #b8c4ff);
+        --md-on-primary: var(--onPrimary, #202c61);
+        --md-primary-container: var(--primaryContainer, #374379);
+        --md-on-primary-container: var(--onPrimaryContainer, #dde1ff);
+        --md-secondary-container: var(--secondaryContainer, #424659);
+        --md-on-secondary-container: var(--onSecondaryContainer, #dfe1f9);
+        --md-tertiary-container: var(--tertiaryContainer, #5c3d56);
+        --md-on-tertiary-container: var(--onTertiaryContainer, #ffd7f3);
+        --md-surface: var(--surface, var(--background, #121318));
+        --md-surface-low: var(--surfaceContainerLow, #1b1b21);
+        --md-surface-container: var(--surfaceContainer, var(--tonalSurface, #1f1f25));
+        --md-surface-high: var(--surfaceContainerHigh, #292930);
+        --md-surface-highest: var(--surfaceContainerHighest, #34343b);
+        --md-on-surface: var(--onSurface, var(--onBackground, #e4e1e9));
+        --md-on-surface-variant: var(--onSurfaceVariant, #c6c5d0);
+        --md-outline: var(--outline, #90909a);
+        --md-outline-variant: var(--outlineVariant, #46464f);
+        --md-error-container: var(--errorContainer, #93000a);
+        --md-on-error-container: var(--onErrorContainer, #ffdad6);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--md-surface);
+      color: var(--md-on-surface);
+      font-family: 'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      padding-top: calc(16px + var(--window-inset-top, 0px));
+      padding-bottom: calc(24px + var(--window-inset-bottom, 0px));
+      padding-left: calc(16px + var(--window-inset-left, 0px));
+      padding-right: calc(16px + var(--window-inset-right, 0px));
+      min-height: 100vh;
+    }
+
+    .app {
+      max-width: 480px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 4px 2px;
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .pill-status {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+    }
+
+    .pill-warn {
+      background: var(--md-tertiary-container);
+      color: var(--md-on-tertiary-container);
+    }
+
+    .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .title {
+      margin: 8px 0 0;
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--md-on-surface);
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--md-surface-high);
+      color: var(--md-on-surface-variant);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .hero {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-radius: 26px;
+      padding: 18px;
+    }
+
+    .hero-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hero-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      opacity: 0.8;
+    }
+
+    .hero-tag {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: color-mix(in srgb, var(--md-primary) 18%, transparent);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      opacity: 0.78;
+    }
+
+    .metric-val {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.15;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric-sub {
+      font-size: 11px;
+      opacity: 0.82;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-foot {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid color-mix(in srgb, var(--md-on-primary-container) 16%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      flex-wrap: wrap;
+    }
+
+    .card {
+      background: var(--md-surface-container);
+      border-radius: 24px;
+      border: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+      overflow: hidden;
+    }
+
+    .switch-row {
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .row-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--md-on-surface);
+    }
+
+    .row-desc {
+      margin-top: 3px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--md-on-surface-variant);
+    }
+
+    .switch {
+      width: 52px;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--md-surface-highest);
+      border: 2px solid var(--md-outline);
+      position: relative;
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .switch::after {
+      content: "";
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--md-outline);
+      position: absolute;
+      top: 50%;
+      left: 6px;
+      transform: translateY(-50%);
+      transition: all 180ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .switch[aria-checked="true"] {
+      background: var(--md-primary);
+      border-color: var(--md-primary);
+    }
+
+    .switch[aria-checked="true"]::after {
+      width: 24px;
+      height: 24px;
+      background: var(--md-on-primary);
+      left: 22px;
+    }
+
+    .dd-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 16px;
+      background: transparent;
+      border: 0;
+      text-align: left;
+      cursor: pointer;
+      color: var(--md-on-surface);
+    }
+
+    .dd-trigger:active {
+      background: color-mix(in srgb, var(--md-on-surface) 6%, transparent);
+    }
+
+    .dd-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .dd-arrow {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      color: var(--md-on-surface-variant);
+      transform: rotate(0deg);
+      transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), color 150ms ease;
+    }
+
+    .dd[data-open="true"] .dd-arrow {
+      transform: rotate(90deg);
+      color: var(--md-primary);
+    }
+
+    .dd-label {
+      font-size: 14px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dd-summary {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .dd-summary-secondary {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+    }
+
+    .dd-summary-primary {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+
+    .dd-summary-neutral {
+      background: var(--md-surface-highest);
+      color: var(--md-on-surface);
+    }
+
+    .dd-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .dd[data-open="true"] .dd-panel {
+      grid-template-rows: 1fr;
+    }
+
+    .dd-inner {
+      overflow: hidden;
+    }
+
+    .dd-list {
+      padding: 4px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .divider {
+      margin: 0 16px;
+      border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+    }
+
+    .option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-low);
+      color: var(--md-on-surface);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .option.active {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+      border-color: transparent;
+      font-weight: 600;
+    }
+
+    .option.dimmed {
+      opacity: 0.48;
+    }
+
+    .opt-title {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .opt-sub {
+      display: block;
+      font-size: 11px;
+      opacity: 0.8;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .opt-inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .opt-tag {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+
+    .guard-banner {
+      margin: 0 14px 14px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-size: 12px;
+      line-height: 1.4;
+      background: var(--md-tertiary-container);
+      color: var(--md-on-tertiary-container);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 13px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-tonal {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+    }
+
+    .btn-filled {
+      background: var(--md-primary);
+      color: var(--md-on-primary);
+    }
+
+    .raw-box {
+      padding: 14px 16px;
+    }
+
+    .raw-pre {
+      margin: 8px 0 0;
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--md-surface-low);
+      color: var(--md-on-surface-variant);
+      border: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .snackbar {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: calc(16px + var(--window-inset-bottom, 0px));
+      max-width: 448px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--md-on-surface);
+      color: var(--md-surface);
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      z-index: 20;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div>
+        <div class="badge-row">
+          <span id="bridgeBadge" class="pill pill-status">
+            <span class="pill-dot"></span>
+            Checking module...
+          </span>
+          <span id="dirtyBadge" class="pill pill-warn hidden">Unsaved</span>
+        </div>
+        <h1 id="appTitle" class="title">tapas OC Tuner</h1>
+        <p id="appSubtitle" class="subtitle">Performance controller &middot; TanCatTUwU</p>
+      </div>
+      <button type="button" class="icon-btn" onclick="refreshAll(true)" title="Refresh live status" aria-label="Refresh live status">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <polyline points="21 3 21 9 15 9" />
+        </svg>
+      </button>
+    </header>
+
+    <section class="hero">
+      <div class="hero-head">
+        <span class="hero-kicker">Active Hardware State</span>
+        <span id="heroProfileTag" class="hero-tag">Safe UV</span>
+      </div>
+      <div class="hero-grid">
+        <div>
+          <div class="metric-label">GPU Max</div>
+          <div id="heroGpu" class="metric-val">1260.0</div>
+          <div class="metric-sub">MHz</div>
+        </div>
+        <div>
+          <div class="metric-label">VDD Corner</div>
+          <div id="heroUv" class="metric-val">384</div>
+          <div id="heroCornerLabel" class="metric-sub">TURBO</div>
+        </div>
+        <div>
+          <div class="metric-label">Thermals</div>
+          <div id="heroBypass" class="metric-val">Bypassed</div>
+          <div id="heroTemps" class="metric-sub">-- / --</div>
+        </div>
+      </div>
+      <div class="hero-foot">
+        <span>Gold <strong id="cpuGold">-- MHz</strong></span>
+        <span>Silver <strong id="cpuSilver">-- MHz</strong></span>
+        <span>Hits <strong id="kprobeHits">--</strong></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="switch-row">
+        <div>
+          <div class="row-title">CPU &amp; GPU Thermal Bypass</div>
+          <div id="bypassDesc" class="row-desc">
+            Overrides cooling clamps via <code>thermal_bypass</code> &amp; kprobes.
+          </div>
+        </div>
+        <button id="bypassSwitch" type="button" role="switch" aria-checked="true" onclick="toggleBypass()" class="switch"></button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div id="ddPresets" class="dd" data-open="false">
+        <button type="button" onclick="toggleDropdown('ddPresets')" class="dd-trigger" aria-expanded="false">
+          <span class="dd-left">
+            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span class="dd-label">Verified Presets</span>
+          </span>
+          <span id="presetSummary" class="dd-summary dd-summary-secondary">Safe UV</span>
+        </button>
+        <div class="dd-panel">
+          <div class="dd-inner">
+            <div id="presetOptions" class="dd-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div id="ddFreq" class="dd" data-open="false">
+        <button type="button" onclick="toggleDropdown('ddFreq')" class="dd-trigger" aria-expanded="false">
+          <span class="dd-left">
+            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span class="dd-label">GPU Clock Ceiling</span>
+          </span>
+          <span id="gpuSelectedBadge" class="dd-summary dd-summary-primary">1260.0 MHz</span>
+        </button>
+        <div class="dd-panel">
+          <div class="dd-inner">
+            <div id="freqOptions" class="dd-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div id="ddUv" class="dd" data-open="false">
+        <button type="button" onclick="toggleDropdown('ddUv')" class="dd-trigger" aria-expanded="false">
+          <span class="dd-left">
+            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span class="dd-label">GPU Voltage Corner</span>
+          </span>
+          <span id="uvSelectedBadge" class="dd-summary dd-summary-neutral">384 &middot; TURBO</span>
+        </button>
+        <div class="dd-panel">
+          <div class="dd-inner">
+            <div id="uvOptions" class="dd-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="ocGuardBanner" class="guard-banner hidden">
+        Frequencies above 1260 MHz automatically lock <code>pwr[0]</code> to corner <strong>464 (SUPER_TURBO)</strong> for stability.
+      </div>
+    </section>
+
+    <section class="actions">
+      <button type="button" onclick="applyLive()" class="btn btn-tonal">Apply Live Now</button>
+      <button type="button" onclick="saveBootConfig()" class="btn btn-filled">Apply &amp; Save Boot</button>
+    </section>
+
+    <section class="card">
+      <div id="ddRaw" class="dd" data-open="false">
+        <button type="button" onclick="toggleDropdown('ddRaw')" class="dd-trigger" aria-expanded="false">
+          <span class="dd-left">
+            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span class="dd-label">Live Kernel Readout</span>
+          </span>
+          <span id="procStatusBadge" class="dd-summary dd-summary-neutral">/proc/tapas_tune</span>
+        </button>
+        <div class="dd-panel">
+          <div class="dd-inner">
+            <div class="raw-box">
+              <pre id="procPreview" class="raw-pre">Waiting for telemetry...</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="snackbar" class="snackbar hidden"></div>
+
+  <script>
+    const GPU_STEPS = [
+      { hz: 600000000, label: '600.0', tag: 'Eco' },
+      { hz: 980000000, label: '980.0', tag: 'Mid' },
+      { hz: 1114800000, label: '1114.8', tag: 'High' },
+      { hz: 1260000000, label: '1260.0', tag: 'Stock' },
+      { hz: 1286400000, label: '1286.4', tag: 'OC+1' },
+      { hz: 1305600000, label: '1305.6', tag: 'OC+2' },
+      { hz: 1324800000, label: '1324.8', tag: 'OC+3' },
+      { hz: 1344000000, label: '1344.0', tag: 'Max' },
+    ];
+
+    const CORNER_NAMES = {
+      320: 'MIN_UV',
+      384: 'TURBO',
+      416: 'TURBO_NO_CPR',
+      464: 'SUPER_TURBO',
+    };
+
+    const UV_STEPS = [
+      { corner: 320, name: 'MIN_UV', desc: 'Experimental undervolt floor' },
+      { corner: 384, name: 'TURBO', desc: 'Safe 1260 MHz UV default' },
+      { corner: 416, name: 'TURBO_NO_CPR', desc: 'Conservative 1260 MHz margin' },
+      { corner: 464, name: 'SUPER_TURBO', desc: 'Stock 1260 & all OC (>1260 MHz)' },
+    ];
+
+    const PRESETS = {
+      safe_uv: { gpuHz: 1260000000, uv: 384, bypass: 1, label: 'Safe UV', sub: '1260.0 MHz @ 384 · Bypass ON' },
+      cons_uv: { gpuHz: 1260000000, uv: 416, bypass: 1, label: 'Conservative UV', sub: '1260.0 MHz @ 416 · Bypass ON' },
+      daily_oc: { gpuHz: 1324800000, uv: 464, bypass: 1, label: 'Daily OC', sub: '1324.8 MHz @ 464 · Bypass ON' },
+      max_oc: { gpuHz: 1344000000, uv: 464, bypass: 1, label: 'Max OC', sub: '1344.0 MHz @ 464 · Bypass ON' },
+    };
+
+    const state = {
+      device: 'tapas',
+      kernelVer: '5.15.216',
+      modDir: '/data/adb/modules/tapas_oc',
+      gpuHz: 1260000000,
+      uv: 384,
+      bypass: 1,
+      savedGpuHz: 1260000000,
+      savedUv: 384,
+      savedBypass: 1,
+      hasSysfsBypass: true,
+      moduleLoaded: false,
+      cpu0Max: '--',
+      cpu4Max: '--',
+      hits: '--',
+      temps: '-- / --',
+      rawProc: '',
+      activePreset: 'safe_uv',
+      hasKsuBridge: typeof window.ksu !== 'undefined' && typeof window.ksu.exec === 'function',
+    };
+
+    function execRoot(cmd) {
+      if (!state.hasKsuBridge) {
+        return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+      }
+      return new Promise((resolve) => {
+        const cb = 'cb_' + Math.random().toString(36).slice(2);
+        window[cb] = (code, stdout, stderr) => {
+          delete window[cb];
+          resolve({ code, stdout: stdout || '', stderr: stderr || '' });
+        };
+        window.ksu.exec(cmd, cb);
+      });
+    }
+
+    function detectModDir() {
+      if (state.hasKsuBridge && typeof window.ksu.moduleInfo === 'function') {
+        try {
+          const info = JSON.parse(window.ksu.moduleInfo());
+          if (info && info.moduleDir) state.modDir = info.moduleDir;
+        } catch (e) {}
+      }
+    }
+
+    function toggleDropdown(id, forceOpen) {
+      const dd = document.getElementById(id);
+      if (!dd) return;
+      const open = typeof forceOpen === 'boolean' ? forceOpen : dd.dataset.open !== 'true';
+      dd.dataset.open = open ? 'true' : 'false';
+      const btn = dd.querySelector('.dd-trigger');
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function checkMark(active) {
+      return active
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>'
+        : '';
+    }
+
+    function buildDropdownOptions() {
+      document.getElementById('presetOptions').innerHTML = Object.entries(PRESETS).map(([key, p]) => {
+        const active = state.activePreset === key;
+        return `
+          <button type="button" onclick="applyPreset('${key}')" class="option ${active ? 'active' : ''}">
+            <span>
+              <span class="opt-title">${p.label}</span>
+              <span class="opt-sub">${p.sub}</span>
+            </span>
+            <span>${checkMark(active)}</span>
+          </button>`;
+      }).join('');
+
+      document.getElementById('freqOptions').innerHTML = GPU_STEPS.map((s) => {
+        const active = state.gpuHz === s.hz;
+        return `
+          <button type="button" onclick="selectGpu(${s.hz})" class="option ${active ? 'active' : ''}">
+            <span class="opt-inline">
+              <span class="opt-title">${s.label} MHz</span>
+              <span class="opt-tag">${s.tag}</span>
+            </span>
+            <span>${checkMark(active)}</span>
+          </button>`;
+      }).join('');
+
+      document.getElementById('uvOptions').innerHTML = UV_STEPS.map((u) => {
+        const active = state.uv === u.corner;
+        const locked = state.gpuHz > 1260000000 && u.corner < 464;
+        return `
+          <button type="button" onclick="selectUv(${u.corner})" class="option ${active ? 'active' : ''} ${locked ? 'dimmed' : ''}">
+            <span>
+              <span class="opt-title">${u.corner} &middot; ${u.name}</span>
+              <span class="opt-sub">${u.desc}</span>
+            </span>
+            <span>${checkMark(active)}</span>
+          </button>`;
+      }).join('');
+    }
+
+    function detectPreset() {
+      for (const [key, p] of Object.entries(PRESETS)) {
+        if (p.gpuHz === state.gpuHz && p.uv === state.uv && p.bypass === state.bypass) {
+          return key;
+        }
+      }
+      return null;
+    }
+
+    function selectGpu(hz) {
+      state.gpuHz = hz;
+      if (hz > 1260000000 && state.uv < 464) {
+        state.uv = 464;
+      }
+      state.activePreset = detectPreset();
+      toggleDropdown('ddFreq', false);
+      render();
+    }
+
+    function selectUv(corner) {
+      if (state.gpuHz > 1260000000 && corner < 464) {
+        showSnack('OC (>1260 MHz) locks pwr[0] to 464 (SUPER_TURBO)');
+        state.uv = 464;
+      } else {
+        state.uv = corner;
+      }
+      state.activePreset = detectPreset();
+      toggleDropdown('ddUv', false);
+      render();
+    }
+
+    function toggleBypass() {
+      state.bypass = state.bypass ? 0 : 1;
+      state.activePreset = detectPreset();
+      render();
+    }
+
+    function applyPreset(key) {
+      const p = PRESETS[key];
+      if (!p) return;
+      state.gpuHz = p.gpuHz;
+      state.uv = p.uv;
+      state.bypass = p.bypass;
+      state.activePreset = key;
+      toggleDropdown('ddPresets', false);
+      render();
+    }
+
+    function showSnack(msg) {
+      const el = document.getElementById('snackbar');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__snackTimer);
+      window.__snackTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      if (state.hasKsuBridge && typeof window.ksu.toast === 'function') {
+        window.ksu.toast(msg);
+      }
+    }
+
+    function buildApplyShell(persist) {
+      const parts = [
+        `if [ -w /sys/kernel/tapas_oc/thermal_bypass ]; then echo ${state.bypass} > /sys/kernel/tapas_oc/thermal_bypass; fi`,
+        `if [ -w /proc/tapas_tune ]; then echo "bypass ${state.bypass}" > /proc/tapas_tune && echo "uv ${state.uv}" > /proc/tapas_tune && echo "oc ${state.gpuHz}" > /proc/tapas_tune; fi`,
+      ];
+      if (persist) {
+        parts.push(
+          `printf 'GPU_MAX=%s\\nGPU_UV=%s\\nBYPASS=%s\\n' '${state.gpuHz}' '${state.uv}' '${state.bypass}' > "${state.modDir}/config.conf"`
+        );
+      }
+      return parts.join('; ');
+    }
+
+    async function applyLive() {
+      const res = await execRoot(buildApplyShell(false));
+      if (res.code !== 0) {
+        showSnack(res.stderr || 'Failed to apply live settings');
+        return;
+      }
+      await refreshAll(false);
+      showSnack(`Applied ${(state.gpuHz / 1e6).toFixed(1)} MHz @ ${state.uv}`);
+    }
+
+    async function saveBootConfig() {
+      const res = await execRoot(buildApplyShell(true));
+      if (res.code !== 0) {
+        showSnack(res.stderr || 'Failed to save config.conf');
+        return;
+      }
+      state.savedGpuHz = state.gpuHz;
+      state.savedUv = state.uv;
+      state.savedBypass = state.bypass;
+      await refreshAll(false);
+      showSnack('Applied live and saved boot config');
+    }
+
+    function parseProcOutput(txt) {
+      state.rawProc = txt;
+      const head = txt.match(/gpu_max=(\d+)\s+vdd_cx_target=(\d+)\s+thermal_bypass=(\d+)/);
+      if (head) {
+        state.moduleLoaded = true;
+        state.gpuHz = Number(head[1]);
+        state.uv = Number(head[2]);
+        state.bypass = Number(head[3]);
+      }
+      const hits = txt.match(/hits\(upd=(\d+)\s+app=\d+\s+cdev=(\d+)/);
+      if (hits) state.hits = `upd ${hits[1]} · cdev ${hits[2]}`;
+      const c0 = txt.match(/cpu0:\s+cur=\d+\s+min=\d+\s+max=(\d+)/);
+      if (c0) state.cpu0Max = `${(Number(c0[1]) / 1000).toFixed(1)} MHz`;
+      const c4 = txt.match(/cpu4:\s+cur=\d+\s+min=\d+\s+max=(\d+)/);
+      if (c4) state.cpu4Max = `${(Number(c4[1]) / 1000).toFixed(1)} MHz`;
+    }
+
+    function parseSavedConf(txt) {
+      const g = txt.match(/^GPU_MAX=(\d+)/m);
+      const u = txt.match(/^GPU_UV=(\d+)/m);
+      const b = txt.match(/^BYPASS=(\d+)/m);
+      if (g) state.savedGpuHz = Number(g[1]);
+      if (u) state.savedUv = Number(u[1]);
+      if (b) state.savedBypass = Number(b[1]);
+    }
+
+    async function refreshAll(notify) {
+      if (!state.hasKsuBridge) {
+        state.moduleLoaded = true;
+        state.cpu0Max = '1900.8 MHz';
+        state.cpu4Max = '2803.2 MHz';
+        state.hits = 'preview';
+        state.temps = '48°C / 45°C';
+        state.rawProc = 'Preview mode (no KSU WebView bridge)';
+        render();
+        return;
+      }
+
+      const probeCmd = [
+        'echo "DEV=$(getprop ro.product.device)"',
+        'echo "REL=$(uname -r)"',
+        'echo "SYSBYP=$(cat /sys/kernel/tapas_oc/thermal_bypass 2>/dev/null || echo NA)"',
+        `cat "${state.modDir}/config.conf" 2>/dev/null || true`,
+        'echo "---TEMPS---"',
+        'for z in /sys/class/thermal/thermal_zone*; do [ -r "$z/type" ] && printf "%s:%s\\n" "$(cat "$z/type")" "$(cat "$z/temp" 2>/dev/null)"; done | grep -iE "cpu|gpu|gpuss" | head -n 12',
+        'echo "---PROC---"',
+        'cat /proc/tapas_tune 2>/dev/null || echo "UNLOADED"',
+      ].join('; ');
+
+      const res = await execRoot(probeCmd);
+      const out = res.stdout || '';
+      const parts = out.split('---PROC---\n');
+      const metaPart = parts[0] || '';
+      const procPart = (parts[1] || '').trim();
+
+      const devM = metaPart.match(/^DEV=(.+)$/m);
+      if (devM && devM[1].trim()) state.device = devM[1].trim();
+      const relM = metaPart.match(/^REL=(.+)$/m);
+      if (relM && relM[1].trim()) state.kernelVer = relM[1].trim();
+      const sbM = metaPart.match(/^SYSBYP=(.+)$/m);
+      if (sbM) state.hasSysfsBypass = sbM[1].trim() !== 'NA';
+
+      parseSavedConf(metaPart);
+
+      const tempPart = metaPart.split('---TEMPS---\n')[1] || '';
+      let maxCpu = null;
+      let maxGpu = null;
+      tempPart.split('\n').forEach((line) => {
+        const idx = line.indexOf(':');
+        if (idx < 0) return;
+        const t = line.slice(0, idx).toLowerCase();
+        const v = Number(line.slice(idx + 1));
+        if (!Number.isFinite(v)) return;
+        const c = v > 1000 ? v / 1000 : v;
+        if (t.includes('gpu')) maxGpu = maxGpu === null ? c : Math.max(maxGpu, c);
+        else if (t.includes('cpu') || t.includes('silver') || t.includes('gold')) maxCpu = maxCpu === null ? c : Math.max(maxCpu, c);
+      });
+      state.temps = `${maxCpu !== null ? maxCpu.toFixed(0) + '°C' : '--'} / ${maxGpu !== null ? maxGpu.toFixed(0) + '°C' : '--'}`;
+
+      if (procPart && procPart !== 'UNLOADED') {
+        parseProcOutput(procPart);
+      } else {
+        state.moduleLoaded = false;
+        state.rawProc = '/proc/tapas_tune is not active (module not loaded)';
+      }
+
+      state.activePreset = detectPreset();
+      render();
+      if (notify) showSnack('Telemetry refreshed');
+    }
+
+    function render() {
+      const dirty =
+        state.gpuHz !== state.savedGpuHz ||
+        state.uv !== state.savedUv ||
+        state.bypass !== state.savedBypass;
+
+      document.getElementById('appTitle').textContent = `${state.device} OC Tuner`;
+      document.getElementById('appSubtitle').textContent = `Performance controller · TanCatTUwU · ${state.kernelVer}`;
+      document.getElementById('dirtyBadge').classList.toggle('hidden', !dirty);
+
+      const bridgeText = !state.hasKsuBridge
+        ? 'Preview Mode'
+        : state.moduleLoaded
+        ? 'Module Active'
+        : 'Module Inactive';
+      document.getElementById('bridgeBadge').innerHTML = `<span class="pill-dot"></span>${bridgeText}`;
+
+      const mhz = (state.gpuHz / 1e6).toFixed(1);
+      document.getElementById('heroGpu').textContent = mhz;
+      document.getElementById('gpuSelectedBadge').textContent = `${mhz} MHz`;
+      document.getElementById('heroUv').textContent = state.uv;
+      document.getElementById('heroCornerLabel').textContent = CORNER_NAMES[state.uv] || 'CUSTOM';
+      document.getElementById('heroBypass').textContent = state.bypass ? 'Bypassed' : 'Stock';
+      document.getElementById('heroTemps').textContent = state.temps;
+      document.getElementById('cpuGold').textContent = state.cpu4Max;
+      document.getElementById('cpuSilver').textContent = state.cpu0Max;
+      document.getElementById('kprobeHits').textContent = state.hits;
+      document.getElementById('bypassSwitch').setAttribute('aria-checked', state.bypass ? 'true' : 'false');
+
+      document.getElementById('bypassDesc').innerHTML = state.hasSysfsBypass
+        ? 'Overrides cooling clamps via <code>thermal_bypass</code> &amp; kprobes.'
+        : 'Uses <code>tapas_tune</code> kprobe hooks (kernel built without <code>thermal_bypass</code> sysfs).';
+
+      const presetObj = state.activePreset ? PRESETS[state.activePreset] : null;
+      const presetText = presetObj ? presetObj.label : 'Custom';
+      document.getElementById('heroProfileTag').textContent = presetText;
+      document.getElementById('presetSummary').textContent = presetText;
+      document.getElementById('uvSelectedBadge').textContent = `${state.uv} · ${CORNER_NAMES[state.uv] || 'CUSTOM'}`;
+      document.getElementById('ocGuardBanner').classList.toggle('hidden', state.gpuHz <= 1260000000);
+      document.getElementById('procPreview').textContent = state.rawProc || 'Unavailable';
+
+      buildDropdownOptions();
+    }
+
+    detectModDir();
+    refreshAll(false);
+  </script>
+</body>
+</html>

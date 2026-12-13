@@ -1,6 +1,6 @@
 id=tapas_oc
-name=Tapas SD685 Tuner & Thermal Bypass
+name=Performance controller
 version=v1.0
 versionCode=100
-author=local
-description=GPU 1260MHz safe undervolt (UV 384 default), optional 1324.8-1344MHz OC, and CPU/GPU thermal throttling bypass
+author=TanCatTUwU
+description=WebUI for GPU clocks, safe undervolt, and CPU/GPU thermal throttling bypass.

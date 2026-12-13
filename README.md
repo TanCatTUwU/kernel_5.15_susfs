@@ -42,8 +42,8 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
 
 | Release | Thermal Bypass | Contents |
 |---------|----------------|----------|
-| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0.zip` (`1260 MHz @ 384` UV + `BYPASS=1`) |
-| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image` |
+| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=1`) |
+| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0-no-thermal-bypass.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=0`) |
 
 ---
 
@@ -72,7 +72,7 @@ Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot re
 | `baseband-guard/` | Baseband Guard LSM integration |
 | `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
 | `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
-| `tapas_oc/` | Persistent KernelSU boot module template (`module.prop`, `config.conf`, `service.sh`, `skip_mount`) |
+| `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` — `module.prop`, `config.conf`, `service.sh`, `webroot/index.html`, `skip_mount`) |
 | `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
 
 ---
