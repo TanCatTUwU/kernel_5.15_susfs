@@ -81,7 +81,7 @@ Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot re
 | `baseband-guard/` | Baseband Guard LSM integration |
 | `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
 | `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
-| `.github/workflows/build.yml` | GitHub Actions CI (`Zepharo R10 CI`) building both variants with Full/Thin LTO, `tapas_tune.ko`, AnyKernel3 & KSU zips |
+| `.github/workflows/build-thermal-bypass.yml`, `build-no-thermal-bypass.yml`, `.github/actions/build-kernel/` | Separate per-variant GitHub Actions CI (`Build Thermal Bypass`, `Build No Thermal Bypass`) with Thin/Full LTO, `tapas_tune.ko`, AnyKernel3 & KSU zips |
 | `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` v1.2 — `module.prop`, `config.conf`, `perf.sh`, `service.sh`, `webroot/index.html`, `skip_mount`) |
 | `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
 

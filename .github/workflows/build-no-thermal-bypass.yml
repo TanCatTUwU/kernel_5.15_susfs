@@ -1,0 +1,62 @@
+name: Build No Thermal Bypass
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+      - "Readme.md"
+      - "*.md"
+      - ".github/workflows/build-thermal-bypass.yml"
+  workflow_dispatch:
+    inputs:
+      lto:
+        description: "LLVM LTO mode"
+        required: true
+        default: "thin"
+        type: choice
+        options:
+          - thin
+          - full
+      opt_level:
+        description: "Compiler optimization level"
+        required: true
+        default: "O2"
+        type: choice
+        options:
+          - O2
+          - O3
+
+concurrency:
+  group: build-no-thermal-bypass-${{ github.ref }}-${{ inputs.lto || 'thin' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (no-thermal-bypass)
+    runs-on: ubuntu-latest
+    env:
+      LTO_MODE: ${{ inputs.lto || 'thin' }}
+      OPT_LEVEL: ${{ inputs.opt_level || 'O2' }}
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build and package no-thermal-bypass
+        uses: ./.github/actions/build-kernel
+        with:
+          variant: no-thermal-bypass
+          lto_mode: ${{ env.LTO_MODE }}
+          opt_level: ${{ env.OPT_LEVEL }}
+          gh_token: ${{ github.token }}
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zepharo-r10-no-thermal-bypass-${{ env.LTO_MODE }}-${{ env.OPT_LEVEL }}
+          path: dist/*
+          retention-days: 14
