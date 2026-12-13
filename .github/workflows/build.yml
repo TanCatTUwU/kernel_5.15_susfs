@@ -92,7 +92,12 @@ jobs:
           curl -fsSL "$URL" -o "$RUNNER_TEMP/clang.tar.gz"
           tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$RUNNER_TEMP/clang"
           rm -f "$RUNNER_TEMP/clang.tar.gz"
-          CLANG_BIN=$(dirname "$(find "$RUNNER_TEMP/clang" -maxdepth 3 -name clang -type f | head -n1)")
+          if [ -x "$RUNNER_TEMP/clang/bin/clang" ]; then
+            CLANG_BIN="$RUNNER_TEMP/clang/bin"
+          else
+            CLANG_BIN=$(dirname "$(find "$RUNNER_TEMP/clang" -maxdepth 3 -name clang -xtype f | head -n1)")
+          fi
+          test -x "$CLANG_BIN/clang"
           echo "$CLANG_BIN" >> "$GITHUB_PATH"
           "$CLANG_BIN/clang" --version
           "$CLANG_BIN/ld.lld" --version
