@@ -66,6 +66,8 @@ static unsigned long orig_rate_max[10];
 static u32 orig_pwr0_freq;
 static u32 orig_pwr0_vdd;
 static u32 orig_pwr1_vdd;
+static u32 orig_min_pwr;
+static unsigned long orig_min_freq = 320000000UL;
 
 static struct freq_constraints *cpu0_qos;
 static struct freq_constraints *cpu4_qos;
@@ -76,6 +78,7 @@ static u32 cpu4_max_khz = 2803200U;
 static u32 active_max_hz = 1260000000U;
 static u32 active_uv_corner = 464U;
 static bool thermal_bypass_on;
+static bool gpu_perf_lock;
 static bool kprobes_active;
 static bool in_apply_gpu_cfg;
 static atomic_t hits_qos_upd = ATOMIC_INIT(0);
@@ -90,6 +93,8 @@ static unsigned int init_uv = 464U;
 module_param(init_uv, uint, 0444);
 static bool init_bypass;
 module_param(init_bypass, bool, 0444);
+static bool init_gpu_perf;
+module_param(init_gpu_perf, bool, 0444);
 
 static int find_kgsl(struct device *dev, const void *data)
 {
@@ -112,6 +117,7 @@ static bool is_cpu_gpu_cdev(const char *type)
 	    !strncmp(type, "pause-cpu", 9) ||
 	    !strncmp(type, "thermal-pause", 13) ||
 	    !strncmp(type, "lmh-cpu-vdd", 11) ||
+	    !strncmp(type, "cxip", 4) ||
 	    !strncmp(type, "cx-cdev-lvl", 11) ||
 	    !strncmp(type, "mx-cdev-lvl", 11))
 		return true;
@@ -362,6 +368,10 @@ static void apply_gpu_cfg(u32 max_hz, u32 uv_corner)
 		*(u32 *)(kd + 0x580 + 0x1c + 0x18) = orig_pwr1_vdd;
 	}
 	kgsl_df->profile->freq_table[0] = max_hz;
+	if (READ_ONCE(gpu_perf_lock)) {
+		*(u32 *)(kd + 0x75c) = 0;
+		*(u32 *)(kd + 0x758) = 0;
+	}
 	WRITE_ONCE(active_max_hz, max_hz);
 	WRITE_ONCE(active_uv_corner, uv_corner);
 	mutex_unlock(kgsl_mtx);
@@ -371,17 +381,59 @@ static void apply_gpu_cfg(u32 max_hz, u32 uv_corner)
 
 	mutex_lock(&kgsl_df->lock);
 	kgsl_df->scaling_max_freq = max_hz;
+	if (READ_ONCE(gpu_perf_lock))
+		kgsl_df->scaling_min_freq = max_hz;
 	mutex_unlock(&kgsl_df->lock);
 
 	WRITE_ONCE(in_apply_gpu_cfg, true);
+	if (READ_ONCE(gpu_perf_lock) &&
+	    dev_pm_qos_request_active(&kgsl_df->user_min_freq_req))
+		dev_pm_qos_update_request(&kgsl_df->user_min_freq_req,
+					  min(khz, (u32)(kgsl_df->previous_freq / 1000U ? kgsl_df->scaling_max_freq / 1000U : khz)));
 	if (dev_pm_qos_request_active(&kgsl_df->user_max_freq_req))
 		dev_pm_qos_update_request(&kgsl_df->user_max_freq_req, khz);
+	if (READ_ONCE(gpu_perf_lock) &&
+	    dev_pm_qos_request_active(&kgsl_df->user_min_freq_req))
+		dev_pm_qos_update_request(&kgsl_df->user_min_freq_req, khz);
 	if (dev_pm_qos_request_active(kgsl_qos)) {
 		dev_pm_qos_update_request(kgsl_qos, 600000);
 		dev_pm_qos_update_request(kgsl_qos, khz);
 	}
 	*(u32 *)(kd + 0x748) = 0;
 	WRITE_ONCE(in_apply_gpu_cfg, false);
+
+	mutex_lock(&kgsl_df->lock);
+	update_devfreq(kgsl_df);
+	mutex_unlock(&kgsl_df->lock);
+}
+
+static void apply_gpu_perf(bool lock)
+{
+	struct mutex *kgsl_mtx;
+	u32 min_khz;
+
+	WRITE_ONCE(gpu_perf_lock, lock);
+	if (!kd || !kgsl_df)
+		return;
+
+	kgsl_mtx = (struct mutex *)(kd + 0x9c0);
+	mutex_lock(kgsl_mtx);
+	if (lock) {
+		*(u32 *)(kd + 0x75c) = 0;
+		*(u32 *)(kd + 0x758) = 0;
+		*(u32 *)(kd + 0x748) = 0;
+	} else {
+		*(u32 *)(kd + 0x75c) = orig_min_pwr;
+	}
+	mutex_unlock(kgsl_mtx);
+
+	mutex_lock(&kgsl_df->lock);
+	kgsl_df->scaling_min_freq = lock ? READ_ONCE(active_max_hz) : orig_min_freq;
+	mutex_unlock(&kgsl_df->lock);
+
+	min_khz = (lock ? READ_ONCE(active_max_hz) : (u32)orig_min_freq) / 1000U;
+	if (dev_pm_qos_request_active(&kgsl_df->user_min_freq_req))
+		dev_pm_qos_update_request(&kgsl_df->user_min_freq_req, min_khz);
 
 	mutex_lock(&kgsl_df->lock);
 	update_devfreq(kgsl_df);
@@ -398,8 +450,8 @@ static int tapas_tune_show(struct seq_file *m, void *v)
 	int i, vdd_lvl, reg_uv = -1, cur_lvl = -1, corner_uv = -1;
 
 	mutex_lock(&tune_lock);
-	seq_printf(m, "tapas_tune: gpu_max=%u vdd_cx_target=%u thermal_bypass=%d kprobes=%d hits(upd=%d app=%d cdev=%d press=%d)\n",
-		   active_max_hz, active_uv_corner, thermal_bypass_on, kprobes_active,
+	seq_printf(m, "tapas_tune: gpu_max=%u vdd_cx_target=%u thermal_bypass=%d gpu_perf=%d kprobes=%d hits(upd=%d app=%d cdev=%d press=%d)\n",
+		   active_max_hz, active_uv_corner, thermal_bypass_on, gpu_perf_lock, kprobes_active,
 		   atomic_read(&hits_qos_upd), atomic_read(&hits_qos_app),
 		   atomic_read(&hits_cdev), atomic_read(&hits_press));
 
@@ -492,6 +544,8 @@ static ssize_t tapas_tune_write(struct file *file, const char __user *ubuf,
 	} else if (sscanf(buf, "oc %u", &val) == 1) {
 		if (val >= 320000000U && val <= 1600000000U)
 			apply_gpu_cfg(val, active_uv_corner);
+	} else if (sscanf(buf, "gpu_perf %u", &val) == 1) {
+		apply_gpu_perf(val != 0);
 	} else if (sscanf(buf, "bypass %u", &val) == 1) {
 		WRITE_ONCE(thermal_bypass_on, val != 0);
 		if (val) {
@@ -549,6 +603,9 @@ static int __init tapas_tune_init(void)
 	orig_pwr0_freq = *(u32 *)(kd + 0x580);
 	orig_pwr0_vdd = *(u32 *)(kd + 0x580 + 0x18);
 	orig_pwr1_vdd = *(u32 *)(kd + 0x580 + 0x1c + 0x18);
+	orig_min_pwr = *(u32 *)(kd + 0x75c);
+	if (kgsl_df && kgsl_df->scaling_min_freq)
+		orig_min_freq = kgsl_df->scaling_min_freq;
 
 	if (kgsl_dev->power.qos)
 		gpu_qos = &kgsl_dev->power.qos->freq;
@@ -593,6 +650,8 @@ static int __init tapas_tune_init(void)
 	    (init_gpu_max != 1260000000U || init_uv != 464U)) {
 		apply_gpu_cfg(init_gpu_max, init_uv);
 	}
+	if (init_gpu_perf)
+		apply_gpu_perf(true);
 	mutex_unlock(&tune_lock);
 	return 0;
 }
@@ -606,6 +665,7 @@ static void __exit tapas_tune_exit(void)
 	remove_proc_entry("tapas_tune", NULL);
 	mutex_lock(&tune_lock);
 	WRITE_ONCE(thermal_bypass_on, false);
+	WRITE_ONCE(gpu_perf_lock, false);
 	enable_kprobes(false);
 
 	if (rcg_ptr && kd && kgsl_df) {
@@ -619,8 +679,17 @@ static void __exit tapas_tune_exit(void)
 		*(u32 *)(kd + 0x580) = orig_pwr0_freq;
 		*(u32 *)(kd + 0x580 + 0x18) = orig_pwr0_vdd;
 		*(u32 *)(kd + 0x580 + 0x1c + 0x18) = orig_pwr1_vdd;
+		*(u32 *)(kd + 0x75c) = orig_min_pwr;
 		kgsl_df->profile->freq_table[0] = orig_pwr0_freq;
 		mutex_unlock(kgsl_mtx);
+
+		mutex_lock(&kgsl_df->lock);
+		kgsl_df->scaling_min_freq = orig_min_freq;
+		mutex_unlock(&kgsl_df->lock);
+
+		if (dev_pm_qos_request_active(&kgsl_df->user_min_freq_req))
+			dev_pm_qos_update_request(&kgsl_df->user_min_freq_req,
+						  orig_min_freq / 1000U);
 
 		if (dev_pm_qos_request_active((struct dev_pm_qos_request *)(kd + 0x8b8)))
 			dev_pm_qos_update_request((struct dev_pm_qos_request *)(kd + 0x8b8),

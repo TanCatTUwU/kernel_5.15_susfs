@@ -18,7 +18,13 @@ Custom **Linux 5.15.216** kernel source forked from [topnotchfreaks/kernel_msm-5
 ### ⚡ Thermal Throttling Bypass (`tapas_oc`)
 Built directly into kernel power QoS, cpufreq, thermal core, and arch topology (`kernel/power/qos.c`, `drivers/cpufreq/cpufreq.c`, `drivers/thermal/thermal_helpers.c`, `drivers/thermal/thermal_sysfs.c`, `drivers/base/arch_topology.c`):
 - Controlled live via `/sys/kernel/tapas_oc/thermal_bypass` (`1` enabled by default, runtime toggleable `0`/`1`).
-- Bypasses thermal cooling caps across `freq_qos`, `cpufreq_set_policy` (including `msm_performance` / `cpu_limits` clamps), `thermal_cdev_update`, thermal `cur_state` writes, and `topology_set_thermal_pressure`.
+- Bypasses thermal cooling caps across `freq_qos`, `cpufreq_set_policy` (including `msm_performance` / `cpu_limits` clamps), `thermal_cdev_update`, thermal `cur_state` writes (`cxip` CX iPeak cooling included), and `topology_set_thermal_pressure`.
+
+### 🏎️ Kernel & Subsystem Performance Patch
+- **Memory & Reclaim**: Enabled **MGLRU** (`CONFIG_LRU_GEN_ENABLED=y`), **Transparent Hugepages** (`CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y`, `madvise` defrag), **`vm.page-cluster=0`**, and **`lz4` default ZRAM** (`CONFIG_ZRAM_DEF_COMP_LZ4=y`).
+- **Scheduler & I/O**: Built-in **`schedhorizon`** CPUFreq governor (`CONFIG_CPU_FREQ_GOV_SCHEDHORIZON=y`), **`ssg`** blk-mq I/O scheduler default (`CONFIG_MQ_IOSCHED_SSG=y`, `CONFIG_MQ_SSG_DEFAULT=y`), `iostats=0`, `add_random=0`, and `read_ahead_kb=128`.
+- **Networking**: **TCP BBRv3** built-in default congestion control (`CONFIG_TCP_CONG_BBR3=y`, `CONFIG_DEFAULT_BBR3=y`) with `fq` qdisc.
+- **Benchmark Performance Lock (`tapas_oc` v1.1 WebUI)**: One-tap reversible lock in `perf.sh` + `/proc/tapas_tune` (`gpu_perf 1`) pinning KGSL `min_pwrlevel=0`, `force_clk_on`/`force_rail_on`/`force_bus_on`, DDR/Bus DCVS `boost_freq` & `memlat` `min_freq` to hardware max, UFS clock scaling off, `performance` CPU governor, `top-app`/`foreground` uclamp boosts, shallow-only CPU idle states, and `none` I/O scheduler.
 
 ### 🚀 CPU / GPU Clocks, Safe Undervolt & OC (`tapas_tune` + KSU Module)
 Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boot module in `tapas_oc/`:
@@ -27,13 +33,14 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
   - **Silver Cluster (`policy0`)**: sustained `1900.8 MHz` (XPU OSM LUT hardware ceiling)
 - **GPU (`5900000.qcom,kgsl-3d0` / Adreno 610)**:
   - **Safe `1260 MHz` Undervolt (Default)**: `GPU_MAX=1260000000`, `GPU_UV=384` (`TURBO` corner, down from stock `464` `SUPER_TURBO`); `416` (`TURBO_NO_CPR`) conservative step also supported.
-  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` @ `464`.
+  - **Verified OC Headroom**: rebuilds GPU RCG `freq_tbl`, `rate_max`, OPP, and KGSL `pwrlevel` entries cleanly up to `1324.8 MHz` / `1344.0 MHz` @ `464` (plus optional experimental `1363.2–1401.6 MHz` steps).
 - **Runtime Control (`/proc/tapas_tune`)**:
   ```sh
   cat /proc/tapas_tune
   echo "uv 384" > /proc/tapas_tune          # Set 1260 MHz corner (384 / 416 / 464)
   echo "oc 1324800000" > /proc/tapas_tune   # Unlock GPU OC frequency (Hz)
   echo "bypass 1" > /proc/tapas_tune        # Toggle thermal QoS bypass hooks
+  echo "gpu_perf 1" > /proc/tapas_tune      # Lock KGSL min_pwrlevel to max OPP
   ```
 
 ---
@@ -42,8 +49,8 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
 
 | Release | Thermal Bypass | Contents |
 |---------|----------------|----------|
-| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=1`) |
-| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.0-no-thermal-bypass.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=0`) |
+| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.1.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=1`) |
+| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.1-no-thermal-bypass.zip` (Material 3 WebUI, `1260 MHz @ 384` UV + `BYPASS=0`) |
 
 ---
 
@@ -72,7 +79,7 @@ Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot re
 | `baseband-guard/` | Baseband Guard LSM integration |
 | `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
 | `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
-| `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` — `module.prop`, `config.conf`, `service.sh`, `webroot/index.html`, `skip_mount`) |
+| `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` v1.1 — `module.prop`, `config.conf`, `perf.sh`, `service.sh`, `webroot/index.html`, `skip_mount`) |
 | `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
 
 ---

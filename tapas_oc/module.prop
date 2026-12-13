@@ -1,6 +1,6 @@
 id=tapas_oc
 name=Performance controller
-version=v1.0
-versionCode=100
+version=v1.1
+versionCode=110
 author=TanCatTUwU
-description=WebUI for GPU clocks, safe undervolt, and CPU/GPU thermal throttling bypass.
+description=WebUI for GPU clocks, safe undervolt, thermal throttling bypass, and benchmark performance locks.

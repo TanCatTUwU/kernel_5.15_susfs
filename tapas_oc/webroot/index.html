@@ -578,6 +578,11 @@
         <span>Silver <strong id="cpuSilver">-- MHz</strong></span>
         <span>Hits <strong id="kprobeHits">--</strong></span>
       </div>
+      <div class="hero-foot" style="margin-top: 8px; padding-top: 8px;">
+        <span>Mode <strong id="heroPerfMode">Balanced</strong></span>
+        <span>Gov <strong id="heroCpuGov">--</strong></span>
+        <span>Sys <strong id="heroSysFlags">--</strong></span>
+      </div>
     </section>
 
     <section class="card">
@@ -589,6 +594,18 @@
           </div>
         </div>
         <button id="bypassSwitch" type="button" role="switch" aria-checked="true" onclick="toggleBypass()" class="switch"></button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="switch-row">
+        <div>
+          <div class="row-title">Benchmark Performance Lock</div>
+          <div class="row-desc">
+            Pins CPU, GPU, DDR/bus DCVS, UFS, uclamp &amp; wakes deep C-states.
+          </div>
+        </div>
+        <button id="perfSwitch" type="button" role="switch" aria-checked="false" onclick="togglePerfMode()" class="switch"></button>
       </div>
     </section>
 
@@ -648,6 +665,25 @@
         </div>
       </div>
 
+      <div class="divider"></div>
+
+      <div id="ddGov" class="dd" data-open="false">
+        <button type="button" onclick="toggleDropdown('ddGov')" class="dd-trigger" aria-expanded="false">
+          <span class="dd-left">
+            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M8 5v14l11-7z" />
+            </svg>
+            <span class="dd-label">CPU Governor (Balanced)</span>
+          </span>
+          <span id="govSelectedBadge" class="dd-summary dd-summary-neutral">Auto</span>
+        </button>
+        <div class="dd-panel">
+          <div class="dd-inner">
+            <div id="govOptions" class="dd-list"></div>
+          </div>
+        </div>
+      </div>
+
       <div id="ocGuardBanner" class="guard-banner hidden">
         Frequencies above 1260 MHz automatically lock <code>pwr[0]</code> to corner <strong>464 (SUPER_TURBO)</strong> for stability.
       </div>
@@ -691,7 +727,10 @@
       { hz: 1286400000, label: '1286.4', tag: 'OC+1' },
       { hz: 1305600000, label: '1305.6', tag: 'OC+2' },
       { hz: 1324800000, label: '1324.8', tag: 'OC+3' },
-      { hz: 1344000000, label: '1344.0', tag: 'Max' },
+      { hz: 1344000000, label: '1344.0', tag: 'OC+4' },
+      { hz: 1363200000, label: '1363.2', tag: 'Exp+1' },
+      { hz: 1382400000, label: '1382.4', tag: 'Exp+2' },
+      { hz: 1401600000, label: '1401.6', tag: 'Exp+3' },
     ];
 
     const CORNER_NAMES = {
@@ -708,11 +747,20 @@
       { corner: 464, name: 'SUPER_TURBO', desc: 'Stock 1260 & all OC (>1260 MHz)' },
     ];
 
+    const GOV_STEPS = [
+      { gov: 'auto', name: 'Auto (Default)', desc: 'Preserve stock kernel/vendor default (walt)' },
+      { gov: 'walt', name: 'walt', desc: 'Qualcomm WALT energy-aware scheduler governor' },
+      { gov: 'schedhorizon', name: 'schedhorizon', desc: 'Stepped efficient frequency + up-delay governor' },
+      { gov: 'schedutil', name: 'schedutil', desc: 'Mainline PELT scheduler utilization governor' },
+      { gov: 'performance', name: 'performance', desc: 'Static maximum CPU ceiling at all times' },
+    ];
+
     const PRESETS = {
-      safe_uv: { gpuHz: 1260000000, uv: 384, bypass: 1, label: 'Safe UV', sub: '1260.0 MHz @ 384 · Bypass ON' },
-      cons_uv: { gpuHz: 1260000000, uv: 416, bypass: 1, label: 'Conservative UV', sub: '1260.0 MHz @ 416 · Bypass ON' },
-      daily_oc: { gpuHz: 1324800000, uv: 464, bypass: 1, label: 'Daily OC', sub: '1324.8 MHz @ 464 · Bypass ON' },
-      max_oc: { gpuHz: 1344000000, uv: 464, bypass: 1, label: 'Max OC', sub: '1344.0 MHz @ 464 · Bypass ON' },
+      safe_uv: { gpuHz: 1260000000, uv: 384, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Safe UV', sub: '1260.0 MHz @ 384 · Bypass ON' },
+      cons_uv: { gpuHz: 1260000000, uv: 416, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Conservative UV', sub: '1260.0 MHz @ 416 · Bypass ON' },
+      daily_oc: { gpuHz: 1324800000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'schedhorizon', label: 'Daily OC', sub: '1324.8 MHz @ 464 · schedhorizon · Bypass ON' },
+      max_oc: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Max OC', sub: '1344.0 MHz @ 464 · Bypass ON' },
+      bench_max: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 1, cpuGov: 'auto', label: 'Benchmark Max', sub: '1344.0 MHz @ 464 · Full Perf Lock' },
     };
 
     const state = {
@@ -722,9 +770,16 @@
       gpuHz: 1260000000,
       uv: 384,
       bypass: 1,
+      perfMode: 0,
+      cpuGov: 'auto',
       savedGpuHz: 1260000000,
       savedUv: 384,
       savedBypass: 1,
+      savedPerfMode: 0,
+      savedCpuGov: 'auto',
+      availGovs: ['walt', 'schedhorizon', 'schedutil', 'performance'],
+      liveGov: 'walt',
+      sysFlags: 'MGLRU · LZ4 · BBR3',
       hasSysfsBypass: true,
       moduleLoaded: false,
       cpu0Max: '--',
@@ -811,11 +866,30 @@
             <span>${checkMark(active)}</span>
           </button>`;
       }).join('');
+
+      document.getElementById('govOptions').innerHTML = GOV_STEPS.map((g) => {
+        const active = state.cpuGov === g.gov;
+        const missing = g.gov !== 'auto' && state.availGovs.length > 0 && !state.availGovs.includes(g.gov);
+        return `
+          <button type="button" onclick="selectGov('${g.gov}')" class="option ${active ? 'active' : ''} ${missing ? 'dimmed' : ''}">
+            <span>
+              <span class="opt-title">${g.name}</span>
+              <span class="opt-sub">${missing ? 'Unavailable on current kernel' : g.desc}</span>
+            </span>
+            <span>${checkMark(active)}</span>
+          </button>`;
+      }).join('');
     }
 
     function detectPreset() {
       for (const [key, p] of Object.entries(PRESETS)) {
-        if (p.gpuHz === state.gpuHz && p.uv === state.uv && p.bypass === state.bypass) {
+        if (
+          p.gpuHz === state.gpuHz &&
+          p.uv === state.uv &&
+          p.bypass === state.bypass &&
+          p.perfMode === state.perfMode &&
+          p.cpuGov === state.cpuGov
+        ) {
           return key;
         }
       }
@@ -844,8 +918,25 @@
       render();
     }
 
+    function selectGov(gov) {
+      if (gov !== 'auto' && state.availGovs.length > 0 && !state.availGovs.includes(gov)) {
+        showSnack(`Governor ${gov} unavailable on this kernel`);
+        return;
+      }
+      state.cpuGov = gov;
+      state.activePreset = detectPreset();
+      toggleDropdown('ddGov', false);
+      render();
+    }
+
     function toggleBypass() {
       state.bypass = state.bypass ? 0 : 1;
+      state.activePreset = detectPreset();
+      render();
+    }
+
+    function togglePerfMode() {
+      state.perfMode = state.perfMode ? 0 : 1;
       state.activePreset = detectPreset();
       render();
     }
@@ -856,6 +947,8 @@
       state.gpuHz = p.gpuHz;
       state.uv = p.uv;
       state.bypass = p.bypass;
+      state.perfMode = p.perfMode;
+      state.cpuGov = p.cpuGov;
       state.activePreset = key;
       toggleDropdown('ddPresets', false);
       render();
@@ -873,16 +966,8 @@
     }
 
     function buildApplyShell(persist) {
-      const parts = [
-        `if [ -w /sys/kernel/tapas_oc/thermal_bypass ]; then echo ${state.bypass} > /sys/kernel/tapas_oc/thermal_bypass; fi`,
-        `if [ -w /proc/tapas_tune ]; then echo "bypass ${state.bypass}" > /proc/tapas_tune && echo "uv ${state.uv}" > /proc/tapas_tune && echo "oc ${state.gpuHz}" > /proc/tapas_tune; fi`,
-      ];
-      if (persist) {
-        parts.push(
-          `printf 'GPU_MAX=%s\\nGPU_UV=%s\\nBYPASS=%s\\n' '${state.gpuHz}' '${state.uv}' '${state.bypass}' > "${state.modDir}/config.conf"`
-        );
-      }
-      return parts.join('; ');
+      const mode = persist ? 'save' : 'apply';
+      return `sh "${state.modDir}/perf.sh" ${mode} ${state.gpuHz} ${state.uv} ${state.bypass} ${state.perfMode} ${state.cpuGov}`;
     }
 
     async function applyLive() {
@@ -892,7 +977,7 @@
         return;
       }
       await refreshAll(false);
-      showSnack(`Applied ${(state.gpuHz / 1e6).toFixed(1)} MHz @ ${state.uv}`);
+      showSnack(`Applied ${(state.gpuHz / 1e6).toFixed(1)} MHz @ ${state.uv}${state.perfMode ? ' · Perf Lock' : ''}`);
     }
 
     async function saveBootConfig() {
@@ -904,18 +989,21 @@
       state.savedGpuHz = state.gpuHz;
       state.savedUv = state.uv;
       state.savedBypass = state.bypass;
+      state.savedPerfMode = state.perfMode;
+      state.savedCpuGov = state.cpuGov;
       await refreshAll(false);
       showSnack('Applied live and saved boot config');
     }
 
     function parseProcOutput(txt) {
       state.rawProc = txt;
-      const head = txt.match(/gpu_max=(\d+)\s+vdd_cx_target=(\d+)\s+thermal_bypass=(\d+)/);
+      const head = txt.match(/gpu_max=(\d+)\s+vdd_cx_target=(\d+)\s+thermal_bypass=(\d+)(?:\s+gpu_perf=(\d+))?/);
       if (head) {
         state.moduleLoaded = true;
         state.gpuHz = Number(head[1]);
         state.uv = Number(head[2]);
         state.bypass = Number(head[3]);
+        if (typeof head[4] !== 'undefined') state.perfMode = Number(head[4]);
       }
       const hits = txt.match(/hits\(upd=(\d+)\s+app=\d+\s+cdev=(\d+)/);
       if (hits) state.hits = `upd ${hits[1]} · cdev ${hits[2]}`;
@@ -929,9 +1017,16 @@
       const g = txt.match(/^GPU_MAX=(\d+)/m);
       const u = txt.match(/^GPU_UV=(\d+)/m);
       const b = txt.match(/^BYPASS=(\d+)/m);
+      const pm = txt.match(/^PERF_MODE=(\d+)/m);
+      const cg = txt.match(/^CPU_GOV=(\S+)/m);
       if (g) state.savedGpuHz = Number(g[1]);
       if (u) state.savedUv = Number(u[1]);
       if (b) state.savedBypass = Number(b[1]);
+      if (pm) state.savedPerfMode = Number(pm[1]);
+      if (cg) {
+        state.savedCpuGov = cg[1].trim();
+        state.cpuGov = state.savedCpuGov;
+      }
     }
 
     async function refreshAll(notify) {
@@ -941,6 +1036,8 @@
         state.cpu4Max = '2803.2 MHz';
         state.hits = 'preview';
         state.temps = '48°C / 45°C';
+        state.liveGov = state.perfMode ? 'performance' : (state.cpuGov === 'auto' ? 'walt' : state.cpuGov);
+        state.sysFlags = 'MGLRU · LZ4 · BBR3 · SSG';
         state.rawProc = 'Preview mode (no KSU WebView bridge)';
         render();
         return;
@@ -950,6 +1047,12 @@
         'echo "DEV=$(getprop ro.product.device)"',
         'echo "REL=$(uname -r)"',
         'echo "SYSBYP=$(cat /sys/kernel/tapas_oc/thermal_bypass 2>/dev/null || echo NA)"',
+        'echo "GOVAV=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_available_governors 2>/dev/null || true)"',
+        'echo "GOVCUR=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_governor 2>/dev/null || echo --)"',
+        'echo "MGLRU=$(cat /sys/kernel/mm/lru_gen/enabled 2>/dev/null || echo 0)"',
+        'echo "TCP=$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo --)"',
+        'echo "IOSCH=$(cat /sys/block/sda/queue/scheduler 2>/dev/null | sed -n "s/.*\\[\\([^]]*\\)\\].*/\\1/p")"',
+        'echo "ZRAM=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null | sed -n "s/.*\\[\\([^]]*\\)\\].*/\\1/p")"',
         `cat "${state.modDir}/config.conf" 2>/dev/null || true`,
         'echo "---TEMPS---"',
         'for z in /sys/class/thermal/thermal_zone*; do [ -r "$z/type" ] && printf "%s:%s\\n" "$(cat "$z/type")" "$(cat "$z/temp" 2>/dev/null)"; done | grep -iE "cpu|gpu|gpuss" | head -n 12',
@@ -969,6 +1072,21 @@
       if (relM && relM[1].trim()) state.kernelVer = relM[1].trim();
       const sbM = metaPart.match(/^SYSBYP=(.+)$/m);
       if (sbM) state.hasSysfsBypass = sbM[1].trim() !== 'NA';
+      const gaM = metaPart.match(/^GOVAV=(.+)$/m);
+      if (gaM && gaM[1].trim()) state.availGovs = gaM[1].trim().split(/\s+/);
+      const gcM = metaPart.match(/^GOVCUR=(.+)$/m);
+      if (gcM && gcM[1].trim()) state.liveGov = gcM[1].trim();
+
+      const flags = [];
+      const mgM = metaPart.match(/^MGLRU=(.+)$/m);
+      if (mgM && Number(mgM[1].trim()) > 0) flags.push('MGLRU');
+      const zrM = metaPart.match(/^ZRAM=(.+)$/m);
+      if (zrM && zrM[1].trim()) flags.push(zrM[1].trim().toUpperCase());
+      const ioM = metaPart.match(/^IOSCH=(.+)$/m);
+      if (ioM && ioM[1].trim()) flags.push(ioM[1].trim());
+      const tcM = metaPart.match(/^TCP=(.+)$/m);
+      if (tcM && tcM[1].trim()) flags.push(tcM[1].trim().toUpperCase());
+      if (flags.length) state.sysFlags = flags.join(' · ');
 
       parseSavedConf(metaPart);
 
@@ -1003,7 +1121,9 @@
       const dirty =
         state.gpuHz !== state.savedGpuHz ||
         state.uv !== state.savedUv ||
-        state.bypass !== state.savedBypass;
+        state.bypass !== state.savedBypass ||
+        state.perfMode !== state.savedPerfMode ||
+        state.cpuGov !== state.savedCpuGov;
 
       document.getElementById('appTitle').textContent = `${state.device} OC Tuner`;
       document.getElementById('appSubtitle').textContent = `Performance controller · TanCatTUwU · ${state.kernelVer}`;
@@ -1026,7 +1146,11 @@
       document.getElementById('cpuGold').textContent = state.cpu4Max;
       document.getElementById('cpuSilver').textContent = state.cpu0Max;
       document.getElementById('kprobeHits').textContent = state.hits;
+      document.getElementById('heroPerfMode').textContent = state.perfMode ? 'Locked' : 'Balanced';
+      document.getElementById('heroCpuGov').textContent = state.liveGov || state.cpuGov;
+      document.getElementById('heroSysFlags').textContent = state.sysFlags;
       document.getElementById('bypassSwitch').setAttribute('aria-checked', state.bypass ? 'true' : 'false');
+      document.getElementById('perfSwitch').setAttribute('aria-checked', state.perfMode ? 'true' : 'false');
 
       document.getElementById('bypassDesc').innerHTML = state.hasSysfsBypass
         ? 'Overrides cooling clamps via <code>thermal_bypass</code> &amp; kprobes.'
@@ -1037,6 +1161,7 @@
       document.getElementById('heroProfileTag').textContent = presetText;
       document.getElementById('presetSummary').textContent = presetText;
       document.getElementById('uvSelectedBadge').textContent = `${state.uv} · ${CORNER_NAMES[state.uv] || 'CUSTOM'}`;
+      document.getElementById('govSelectedBadge').textContent = state.perfMode ? 'performance (Lock)' : (state.cpuGov === 'auto' ? `Auto (${state.liveGov})` : state.cpuGov);
       document.getElementById('ocGuardBanner').classList.toggle('hidden', state.gpuHz <= 1260000000);
       document.getElementById('procPreview').textContent = state.rawProc || 'Unavailable';
 

@@ -36,6 +36,7 @@ bool tapas_is_bypassed_cdev(const char *type)
 	       !strncmp(type, "pause-cpu", 9) ||
 	       !strncmp(type, "thermal-pause", 13) ||
 	       !strncmp(type, "lmh-cpu-vdd", 11) ||
+	       !strncmp(type, "cxip", 4) ||
 	       !strncmp(type, "cx-cdev-lvl", 11) ||
 	       !strncmp(type, "mx-cdev-lvl", 11);
 }
