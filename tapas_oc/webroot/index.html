@@ -25,6 +25,7 @@
       --md-on-surface-variant: var(--onSurfaceVariant, #46464f);
       --md-outline: var(--outline, #767680);
       --md-outline-variant: var(--outlineVariant, #c6c5d0);
+      --md-error: var(--error, #b3261e);
       --md-error-container: var(--errorContainer, #ffdad6);
       --md-on-error-container: var(--onErrorContainer, #410002);
     }
@@ -48,6 +49,7 @@
         --md-on-surface-variant: var(--onSurfaceVariant, #c6c5d0);
         --md-outline: var(--outline, #90909a);
         --md-outline-variant: var(--outlineVariant, #46464f);
+        --md-error: var(--error, #ffb4ab);
         --md-error-container: var(--errorContainer, #93000a);
         --md-on-error-container: var(--onErrorContainer, #ffdad6);
       }
@@ -364,6 +366,82 @@
     .dd-summary-neutral {
       background: var(--md-surface-highest);
       color: var(--md-on-surface);
+    }
+
+    .dd-summary-danger {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+
+    .slider-box {
+      padding: 14px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .slider-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .md-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+      margin: 8px 0;
+      --pct: 14%;
+      --track-accent: var(--md-primary);
+      background: linear-gradient(
+        to right,
+        var(--track-accent) 0%,
+        var(--track-accent) var(--pct),
+        var(--md-surface-highest) var(--pct),
+        var(--md-surface-highest) 100%
+      );
+    }
+
+    .md-slider.extreme {
+      --track-accent: var(--md-error);
+    }
+
+    .md-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--track-accent);
+      border: 3px solid var(--md-surface-container);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 150ms ease;
+    }
+
+    .md-slider::-webkit-slider-thumb:active {
+      transform: scale(1.16);
+    }
+
+    .slider-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--md-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.85;
     }
 
     .dd-panel {
@@ -718,19 +796,33 @@
     </section>
 
     <section class="card">
-      <div id="ddFreq" class="dd" data-open="false">
-        <button type="button" onclick="toggleDropdown('ddFreq')" class="dd-trigger" aria-expanded="false">
-          <span class="dd-left">
-            <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="currentColor" d="M8 5v14l11-7z" />
-            </svg>
-            <span class="dd-label">GPU Clock Ceiling</span>
-          </span>
+      <div class="slider-box">
+        <div class="slider-head">
+          <div>
+            <div class="row-title">GPU Clock Ceiling</div>
+            <div id="gpuTagDesc" class="row-desc">Stock</div>
+          </div>
           <span id="gpuSelectedBadge" class="dd-summary dd-summary-primary">1260.0 MHz</span>
-        </button>
-        <div class="dd-panel">
-          <div class="dd-inner">
-            <div id="freqOptions" class="dd-list"></div>
+        </div>
+        <div class="slider-wrap">
+          <input
+            id="gpuSlider"
+            class="md-slider"
+            type="range"
+            min="0"
+            max="22"
+            step="1"
+            value="3"
+            aria-label="GPU Clock Ceiling"
+            oninput="onGpuSliderInput(this.value)"
+            onchange="onGpuSliderCommit(this.value)"
+          />
+          <div class="slider-ticks">
+            <span>600</span>
+            <span>1260</span>
+            <span>1344</span>
+            <span>1478</span>
+            <span>1800 MHz</span>
           </div>
         </div>
       </div>
@@ -959,19 +1051,6 @@
           </button>`;
       }).join('');
 
-      document.getElementById('freqOptions').innerHTML = GPU_STEPS.map((s) => {
-        const active = state.gpuHz === s.hz;
-        const extreme = s.hz > 1344000000;
-        return `
-          <button type="button" onclick="selectGpu(${s.hz})" class="option ${active ? 'active' : ''} ${extreme ? 'option-extreme' : ''}">
-            <span class="opt-inline">
-              <span class="opt-title">${s.label} MHz</span>
-              <span class="opt-tag ${extreme && !active ? 'opt-tag-danger' : ''}">${s.tag}</span>
-            </span>
-            <span>${checkMark(active)}</span>
-          </button>`;
-      }).join('');
-
       document.getElementById('uvOptions').innerHTML = UV_STEPS.map((u) => {
         const active = state.uv === u.corner;
         const locked = state.gpuHz > 1260000000 && u.corner < 464;
@@ -1014,13 +1093,61 @@
       return null;
     }
 
+    function gpuStepIndex(hz) {
+      const exact = GPU_STEPS.findIndex((s) => s.hz === hz);
+      if (exact >= 0) return exact;
+      let best = 0;
+      let bestDiff = Infinity;
+      for (let i = 0; i < GPU_STEPS.length; i++) {
+        const d = Math.abs(GPU_STEPS[i].hz - hz);
+        if (d < bestDiff) {
+          bestDiff = d;
+          best = i;
+        }
+      }
+      return best;
+    }
+
+    function updateGpuSliderVisual(idx, overrideHz) {
+      const slider = document.getElementById('gpuSlider');
+      const clamped = Math.max(0, Math.min(GPU_STEPS.length - 1, idx));
+      const step = GPU_STEPS[clamped];
+      const hz = typeof overrideHz === 'number' ? overrideHz : step.hz;
+      const mhz = (hz / 1e6).toFixed(1);
+      const extreme = hz > 1344000000;
+      const pct = GPU_STEPS.length > 1 ? (clamped / (GPU_STEPS.length - 1)) * 100 : 0;
+
+      slider.max = String(GPU_STEPS.length - 1);
+      slider.value = String(clamped);
+      slider.style.setProperty('--pct', `${pct.toFixed(2)}%`);
+      slider.classList.toggle('extreme', extreme);
+
+      const badge = document.getElementById('gpuSelectedBadge');
+      badge.textContent = `${mhz} MHz`;
+      badge.className = `dd-summary ${extreme ? 'dd-summary-danger' : 'dd-summary-primary'}`;
+      document.getElementById('gpuTagDesc').textContent = step.hz === hz ? step.tag : 'Custom';
+    }
+
+    function onGpuSliderInput(rawIdx) {
+      updateGpuSliderVisual(Number(rawIdx));
+    }
+
+    function onGpuSliderCommit(rawIdx) {
+      const idx = Math.max(0, Math.min(GPU_STEPS.length - 1, Number(rawIdx)));
+      const hz = GPU_STEPS[idx].hz;
+      if (hz === state.gpuHz) {
+        render();
+        return;
+      }
+      selectGpu(hz);
+    }
+
     function applyGpuSelection(hz) {
       state.gpuHz = hz;
       if (hz > 1260000000 && state.uv < 464) {
         state.uv = 464;
       }
       state.activePreset = detectPreset();
-      toggleDropdown('ddFreq', false);
       render();
     }
 
@@ -1039,6 +1166,7 @@
     function cancelRiskOc() {
       state.pendingRiskHz = null;
       document.getElementById('riskDialog').classList.add('hidden');
+      render();
     }
 
     function confirmRiskOc() {
@@ -1290,7 +1418,7 @@
 
       const mhz = (state.gpuHz / 1e6).toFixed(1);
       document.getElementById('heroGpu').textContent = mhz;
-      document.getElementById('gpuSelectedBadge').textContent = `${mhz} MHz`;
+      updateGpuSliderVisual(gpuStepIndex(state.gpuHz), state.gpuHz);
       document.getElementById('heroUv').textContent = state.uv;
       document.getElementById('heroCornerLabel').textContent = CORNER_NAMES[state.uv] || 'CUSTOM';
       document.getElementById('heroBypass').textContent = state.bypass ? 'Bypassed' : 'Stock';
