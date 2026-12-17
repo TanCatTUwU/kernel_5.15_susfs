@@ -402,13 +402,14 @@
       outline: none;
       cursor: pointer;
       margin: 8px 0;
-      --pct: 14%;
+      --pct: 0.1364;
+      --fill: calc(11px + (100% - 22px) * var(--pct));
       --track-accent: var(--md-primary);
       background: linear-gradient(
         to right,
         var(--track-accent) 0%,
-        var(--track-accent) var(--pct),
-        var(--md-surface-highest) var(--pct),
+        var(--track-accent) var(--fill),
+        var(--md-surface-highest) var(--fill),
         var(--md-surface-highest) 100%
       );
     }
@@ -435,13 +436,53 @@
     }
 
     .slider-ticks {
-      display: flex;
-      justify-content: space-between;
+      position: relative;
+      height: 18px;
+      margin-top: 2px;
       font-size: 10px;
       font-weight: 500;
       color: var(--md-on-surface-variant);
       font-variant-numeric: tabular-nums;
-      opacity: 0.85;
+      user-select: none;
+    }
+
+    .slider-tick {
+      position: absolute;
+      top: 2px;
+      transform: translateX(-50%);
+      background: transparent;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      font: inherit;
+      color: inherit;
+      opacity: 0.78;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 140ms ease, opacity 140ms ease;
+    }
+
+    .slider-tick::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: -5px;
+      width: 1.5px;
+      height: 4px;
+      border-radius: 1px;
+      background: currentColor;
+      opacity: 0.45;
+      transform: translateX(-50%);
+    }
+
+    .slider-tick.active {
+      color: var(--md-primary);
+      font-weight: 700;
+      opacity: 1;
+    }
+
+    .slider-tick.active.extreme {
+      color: var(--md-error);
     }
 
     .dd-panel {
@@ -817,13 +858,7 @@
             oninput="onGpuSliderInput(this.value)"
             onchange="onGpuSliderCommit(this.value)"
           />
-          <div class="slider-ticks">
-            <span>600</span>
-            <span>1260</span>
-            <span>1344</span>
-            <span>1478</span>
-            <span>1800 MHz</span>
-          </div>
+          <div id="gpuTicks" class="slider-ticks"></div>
         </div>
       </div>
 
@@ -1108,6 +1143,19 @@
       return best;
     }
 
+    const GPU_TICK_INDICES = [0, 3, 7, 13, 17, 22];
+
+    function buildGpuTicks() {
+      const container = document.getElementById('gpuTicks');
+      const maxIdx = Math.max(1, GPU_STEPS.length - 1);
+      container.innerHTML = GPU_TICK_INDICES.map((idx) => {
+        const step = GPU_STEPS[idx];
+        const ratio = idx / maxIdx;
+        const text = Math.round(step.hz / 1e6);
+        return `<button type="button" class="slider-tick" data-idx="${idx}" style="left: calc(11px + (100% - 22px) * ${ratio.toFixed(6)});" onclick="onGpuSliderCommit(${idx})">${text}</button>`;
+      }).join('');
+    }
+
     function updateGpuSliderVisual(idx, overrideHz) {
       const slider = document.getElementById('gpuSlider');
       const clamped = Math.max(0, Math.min(GPU_STEPS.length - 1, idx));
@@ -1115,17 +1163,23 @@
       const hz = typeof overrideHz === 'number' ? overrideHz : step.hz;
       const mhz = (hz / 1e6).toFixed(1);
       const extreme = hz > 1344000000;
-      const pct = GPU_STEPS.length > 1 ? (clamped / (GPU_STEPS.length - 1)) * 100 : 0;
+      const ratio = GPU_STEPS.length > 1 ? clamped / (GPU_STEPS.length - 1) : 0;
 
       slider.max = String(GPU_STEPS.length - 1);
       slider.value = String(clamped);
-      slider.style.setProperty('--pct', `${pct.toFixed(2)}%`);
+      slider.style.setProperty('--pct', ratio.toFixed(6));
       slider.classList.toggle('extreme', extreme);
 
       const badge = document.getElementById('gpuSelectedBadge');
       badge.textContent = `${mhz} MHz`;
       badge.className = `dd-summary ${extreme ? 'dd-summary-danger' : 'dd-summary-primary'}`;
       document.getElementById('gpuTagDesc').textContent = step.hz === hz ? step.tag : 'Custom';
+
+      document.querySelectorAll('#gpuTicks .slider-tick').forEach((el) => {
+        const match = Number(el.dataset.idx) === clamped;
+        el.classList.toggle('active', match);
+        el.classList.toggle('extreme', match && extreme);
+      });
     }
 
     function onGpuSliderInput(rawIdx) {
@@ -1449,6 +1503,7 @@
       buildDropdownOptions();
     }
 
+    buildGpuTicks();
     detectModDir();
     refreshAll(false);
   </script>
