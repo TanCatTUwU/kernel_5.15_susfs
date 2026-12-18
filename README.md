@@ -1,6 +1,6 @@
 # Zepharo R10 — Redmi Note 12 4G (`tapas`) Modded Kernel
 
-Custom **Linux 5.15.216** kernel source forked from [topnotchfreaks/kernel_msm-5.15 (`zepharo`)](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) (commit [`d246c8c17548`](https://github.com/topnotchfreaks/kernel_msm-5.15/commit/d246c8c17548bb1a2756092cabf34d11eedcde8c)) for **Redmi Note 12 4G (`tapas` / `SM6225-AD` Snapdragon 685 / Adreno 610)**, featuring integrated **BakaSU + SUSFS v2.4.0**, **Baseband Guard**, **GKI KMI parity + CFI/SELinux hardening**, **built-in CPU/GPU thermal throttling bypass**, and **Adreno 610 undervolt / overclock tuning**.
+Custom **Linux 5.15.227** kernel source forked from [topnotchfreaks/kernel_msm-5.15 (`zepharo`)](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) (`ed9d1d06326b`) and merged with AOSP `android13-5.15-lts` (`cb2c70971551`) for **Redmi Note 12 4G (`tapas` / `SM6225-AD` Snapdragon 685 / Adreno 610)**, featuring integrated **BakaSU + SUSFS v2.4.0**, **BRENE & `ksud boot-info current-kmi` (`-android13-8`) support**, **Baseband Guard**, **GKI KMI parity + enforcing CFI/SELinux hardening**, **built-in CPU/GPU thermal throttling bypass & hard CPU ceiling locks**, and **Adreno 610 undervolt / overclock tuning**.
 
 ---
 
@@ -12,12 +12,12 @@ Custom **Linux 5.15.216** kernel source forked from [topnotchfreaks/kernel_msm-5
 - **Baseband Guard (`CONFIG_BBG`)** — Enabled in the security LSM chain (`baseband_guard`) for partition/boot integrity protection.
 - **GKI KMI & CFI Hardening**:
   - Verified **`15,543 / 15,543`** exported `vmlinux.symvers` CRC parity against stock GKI symbols.
-  - Clang CFI (`CONFIG_CFI_CLANG=y`, `CONFIG_CFI_CLANG_SHADOW=y`) & ThinLTO symbol normalization in `kernel/kallsyms.c`, exported `find_vma`, `__nocfi` vendor hook guards (`alternative.c`, `stop_machine.c`, `bsearch.c`, `extable.c`, `keyslot-manager.c`, `dm-table.c`, `drm_modes.c`, `dcache.c`, `buffer.c`, `super.c`, `inline_crypt.c`), and TTBR0 uaccess guards.
+  - Enforcing Clang CFI (`CONFIG_CFI_CLANG=y`, `CONFIG_CFI_CLANG_SHADOW=y`, `# CONFIG_CFI_PERMISSIVE is not set`) & ThinLTO symbol normalization in `kernel/kallsyms.c`, exported `find_vma`, `__nocfi` vendor hook guards (`alternative.c`, `stop_machine.c`, `bsearch.c`, `extable.c`, `keyslot-manager.c`, `dm-table.c`, `drm_modes.c`, `dcache.c`, `buffer.c`, `super.c`, `inline_crypt.c`), and TTBR0 uaccess guards.
   - **Plain-text Ramoops** in `khaje-stock_defconfig` (`CONFIG_PSTORE_DEFLATE_COMPRESS` disabled for readable crash logs).
 
 ### ⚡ Thermal Throttling Bypass (`tapas_oc`)
 Built directly into kernel power QoS, cpufreq, thermal core, and arch topology (`kernel/power/qos.c`, `drivers/cpufreq/cpufreq.c`, `drivers/thermal/thermal_helpers.c`, `drivers/thermal/thermal_sysfs.c`, `drivers/base/arch_topology.c`):
-- Controlled live via `/sys/kernel/tapas_oc/thermal_bypass` (`1` enabled by default, runtime toggleable `0`/`1`).
+- Controlled live via `/sys/kernel/tapas_oc/thermal_bypass` (`1` enabled by default, runtime toggleable `0`/`1`) and hard CPU cluster ceiling locks at `/sys/kernel/tapas_oc/cpu{0,4}_max_khz`.
 - Bypasses thermal cooling caps across `freq_qos`, `cpufreq_set_policy` (including `msm_performance` / `cpu_limits` clamps), `thermal_cdev_update`, thermal `cur_state` writes (`cxip` CX iPeak cooling included), and `topology_set_thermal_pressure`.
 
 ### 🏎️ Kernel & Subsystem Performance Patch (v2)
@@ -25,7 +25,7 @@ Built directly into kernel power QoS, cpufreq, thermal core, and arch topology (
 - **CPU / RCU Overhead Cut**: Disabled Spectre branch history software mitigation (`CONFIG_MITIGATE_SPECTRE_BRANCH_HISTORY` off) and exposed writable `0644` `/sys/module/rcutree/parameters/enable_rcu_lazy` in `kernel/rcu/tree.c` for runtime toggle.
 - **Scheduler & I/O**: Built-in **`schedhorizon`** CPUFreq governor (`CONFIG_CPU_FREQ_GOV_SCHEDHORIZON=y`), **`ssg`** blk-mq I/O scheduler default (`CONFIG_MQ_IOSCHED_SSG=y`, `CONFIG_MQ_SSG_DEFAULT=y`), `iostats=0`, `add_random=0`, and `read_ahead_kb=128`.
 - **Networking**: **TCP BBRv3** built-in default congestion control (`CONFIG_TCP_CONG_BBR3=y`, `CONFIG_DEFAULT_BBR3=y`) with `fq` qdisc.
-- **Benchmark Performance Lock (`tapas_oc` v1.2 WebUI)**: One-tap reversible lock in `perf.sh` + `/proc/tapas_tune` (`gpu_perf 1`) pinning KGSL `min_pwrlevel=0`, `force_clk_on`/`force_rail_on`/`force_bus_on`, `kgsl-busmon` + DDR/LLCC/L3/UFS devfreq & Bus DCVS to max, `vm.swappiness=10`, `vfs_cache_pressure=50`, `dirty_background_ratio=20`, `dirty_ratio=40`, `enable_rcu_lazy=0`, `cpufreq` LMH `disable_limit=1` (with thermal bypass), `f2fs` `iostat_enable=0`, UFS `clkscale_enable`/`clkgate_enable`/`auto_hibern8` off, `performance` CPU governor, shallow-only CPU idle (`state[1-9]/disable=1`), `top-app`/`foreground` uclamp boosts, and `none` I/O scheduler — saving and restoring defaults cleanly when unlocked.
+- **Benchmark Performance Lock (`tapas_oc` v1.3 WebUI)**: One-tap reversible lock in `perf.sh` + `/proc/tapas_tune` (`gpu_perf 1`) pinning KGSL `min_pwrlevel=0`, `force_clk_on`/`force_rail_on`/`force_bus_on`, `kgsl-busmon` + DDR/LLCC/L3/UFS devfreq & Bus DCVS to max, `vm.swappiness=10`, `vfs_cache_pressure=50`, `dirty_background_ratio=20`, `dirty_ratio=40`, `enable_rcu_lazy=0`, `cpufreq` LMH `disable_limit=1` (with thermal bypass), `f2fs` `iostat_enable=0`, UFS `clkscale_enable`/`clkgate_enable`/`auto_hibern8` off, `performance` CPU governor, shallow-only CPU idle (`state[1-9]/disable=1`), `top-app`/`foreground` uclamp boosts, and `none` I/O scheduler — saving and restoring defaults cleanly when unlocked.
 
 ### 🚀 CPU / GPU Clocks, Safe Undervolt & OC (`tapas_tune` + KSU Module)
 Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boot module in `tapas_oc/`:
@@ -42,6 +42,7 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
   echo "oc 1324800000" > /proc/tapas_tune   # Unlock GPU OC frequency (Hz)
   echo "bypass 1" > /proc/tapas_tune        # Toggle thermal QoS bypass hooks
   echo "gpu_perf 1" > /proc/tapas_tune      # Lock KGSL min_pwrlevel to max OPP
+  echo "cpu_cap 300000 2400000" > /proc/tapas_tune # Cap Silver/Gold CPU max kHz (0 = unlock)
   ```
 
 ---
@@ -50,14 +51,14 @@ Out-of-tree kernel module source in `tapas_tune/` and ready-to-pack KernelSU boo
 
 | Release | Thermal Bypass | Contents |
 |---------|----------------|----------|
-| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.2.zip` (WebUI, `1260 MHz @ 384` UV + `BYPASS=1`) |
-| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.2-no-thermal-bypass.zip` (WebUI, `1260 MHz @ 384` UV + `BYPASS=0`) |
+| **`v1.0-thermal-bypass`** | Enabled (`/sys/kernel/tapas_oc/thermal_bypass=1`) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.3.zip` (WebUI, `1260 MHz @ 384` UV + `BYPASS=1`) |
+| **`v1.0-no-thermal-bypass`** | Disabled (Stock thermal zones/limits active) | AnyKernel3 ZIP, AVB-signed `boot` image, raw `Image`, `tapas_oc-ksu-v1.3-no-thermal-bypass.zip` (WebUI, `1260 MHz @ 384` UV + `BYPASS=0`) |
 
 ---
 
 ## 📊 Verified Benchmarks (`Redmi Note 12 4G / tapas`)
 
-Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot render, checksum `0xdc8235843c9be9db`):
+Measured live on `5.15.227-android13-8-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot render, checksum `0xdc8235843c9be9db`):
 
 | Profile | GPU Clock / Corner | Solo Render | Dual CPU+GPU Thermal Stress (450 frames) | Peak Temps |
 |---------|-------------------|-------------|------------------------------------------|------------|
@@ -79,11 +80,11 @@ Measured live on `5.15.216-Zepharo-R10` with `gpu_stress` (768x768 Mandelbrot re
 | `drivers/kernelsu/` | Inline BakaSU `v4.2.0-rc3` (`35262`) kernel driver with SUSFS & SELinux hardening |
 | `fs/susfs.c`, `include/linux/susfs*.h` | SUSFS `v2.4.0` core & headers |
 | `baseband-guard/` | Baseband Guard LSM integration |
-| `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/thermal_bypass` core implementation |
+| `kernel/power/qos.c`, `drivers/cpufreq/`, `drivers/thermal/`, `drivers/base/arch_topology.c` | `/sys/kernel/tapas_oc/{thermal_bypass,cpu0_max_khz,cpu4_max_khz}` core clamp & thermal bypass |
 | `tapas_tune/` | Out-of-tree `tapas_tune.ko` source & `Makefile` |
 | `.github/workflows/build-thermal-bypass.yml`, `build-no-thermal-bypass.yml`, `.github/actions/build-kernel/` | Separate per-variant GitHub Actions CI (`Build Thermal Bypass`, `Build No Thermal Bypass`) with Thin/Full LTO, `tapas_tune.ko`, AnyKernel3 & KSU zips |
-| `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` v1.2 — `module.prop`, `config.conf`, `perf.sh`, `service.sh`, `webroot/index.html`, `skip_mount`) |
-| `kernel.config` | Verified `#35` `tapas` ThinLTO + CFI kernel `.config` snapshot |
+| `tapas_oc/` | Persistent KernelSU boot module template (`Performance controller` v1.3 — Material 3 GPU & CPU sliders, `cpu{0,4}_max_khz` lock, `perf.sh`, `service.sh`, `webroot/index.html`) |
+| `kernel.config` | Verified `5.15.227` `tapas` ThinLTO + enforcing CFI (`-android13-8` KMI) `.config` snapshot |
 
 ---
 
@@ -113,14 +114,14 @@ Edit `tapas_oc/config.conf` to switch between default `1260 MHz` undervolt (`GPU
 
 ## 🌿 Branches
 
-- **`main`** *(default)* — Full modded `5.15.216-Zepharo-R10` kernel source (`d246c8c17548` base), `tapas_tune`, and `tapas_oc` module.
+- **`main`** *(default)* — Full modded `5.15.227-android13-8-Zepharo-R10` kernel source (`ed9d1d06326b` + `android13-5.15-lts`), `tapas_tune`, and `tapas_oc` `v1.3` module.
 - **`zepharo`** — Upstream [`topnotchfreaks/kernel_msm-5.15` `zepharo`](https://github.com/topnotchfreaks/kernel_msm-5.15/tree/zepharo) branch.
 - **`builder`** — Legacy upstream build branch synced to point cleanly to `main` CI.
 - **`codelinaro` / `google` / `topnotchfreaks` / `zephyr`** — Forked upstream branches preserved intact.
 
 ## 🙏 Credits
 
-- **[topnotchfreaks](https://github.com/topnotchfreaks/kernel_msm-5.15)** — `Zepharo R10` `5.15.216` kernel base
+- **[topnotchfreaks](https://github.com/topnotchfreaks/kernel_msm-5.15)** — `Zepharo R10` `5.15` kernel base + AOSP `android13-5.15-lts` (`5.15.227`)
 - **BakaSU** (`v4.2.0-rc3`) & **KernelSU** contributors
 - **simonpunk** — `SUSFS v2.4.0`
 - **Baseband Guard** contributors

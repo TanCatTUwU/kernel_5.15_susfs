@@ -24,6 +24,7 @@
 #include <linux/sched.h>
 #include <linux/spinlock.h>
 #include <linux/slab.h>
+#include <linux/mutex.h>
 #include <linux/time.h>
 #include <linux/fs.h>
 #include <linux/device.h>
@@ -43,36 +44,93 @@
 #undef CREATE_TRACE_POINT
 #include <trace/hooks/power.h>
 
+struct tapas_cpu_cluster {
+	struct freq_constraints *qos;
+	struct freq_qos_request *user_req;
+	struct freq_qos_request cap_req;
+	unsigned int hw_max_khz;
+	unsigned int cap_khz;
+	bool cap_active;
+};
+
 bool tapas_thermal_bypass = true;
-static struct freq_constraints *tapas_cpu0_qos;
-static struct freq_constraints *tapas_cpu4_qos;
-static unsigned int tapas_cpu0_max_khz = 1900800U;
-static unsigned int tapas_cpu4_max_khz = 2803200U;
+static struct tapas_cpu_cluster tapas_clusters[2];
+static DEFINE_MUTEX(tapas_cpu_lock);
 
 void tapas_register_cpu_qos(unsigned int cpu, struct freq_constraints *qos,
-			    unsigned int max_khz)
+			    unsigned int max_khz,
+			    struct freq_qos_request *user_req)
 {
+	struct tapas_cpu_cluster *c;
+	s32 init_val;
+	int ret;
+
 	if (!qos || !max_khz)
 		return;
-	if (cpu < 4) {
-		tapas_cpu0_qos = qos;
-		tapas_cpu0_max_khz = max_khz;
-	} else {
-		tapas_cpu4_qos = qos;
-		tapas_cpu4_max_khz = max_khz;
+
+	c = &tapas_clusters[cpu < 4 ? 0 : 1];
+	mutex_lock(&tapas_cpu_lock);
+	if (c->cap_active && freq_qos_request_active(&c->cap_req))
+		freq_qos_remove_request(&c->cap_req);
+	c->cap_active = false;
+	c->qos = qos;
+	c->user_req = user_req;
+	c->hw_max_khz = max_khz;
+	if (c->cap_khz > max_khz)
+		c->cap_khz = 0;
+	init_val = c->cap_khz ? (s32)c->cap_khz : FREQ_QOS_MAX_DEFAULT_VALUE;
+	ret = freq_qos_add_request(qos, &c->cap_req, FREQ_QOS_MAX, init_val);
+	if (ret >= 0)
+		c->cap_active = true;
+	mutex_unlock(&tapas_cpu_lock);
+}
+
+void tapas_unregister_cpu_qos(struct freq_constraints *qos)
+{
+	int i;
+
+	if (!qos)
+		return;
+
+	mutex_lock(&tapas_cpu_lock);
+	for (i = 0; i < 2; i++) {
+		struct tapas_cpu_cluster *c = &tapas_clusters[i];
+
+		if (c->qos != qos)
+			continue;
+		if (c->cap_active && freq_qos_request_active(&c->cap_req))
+			freq_qos_remove_request(&c->cap_req);
+		c->cap_active = false;
+		c->qos = NULL;
+		c->user_req = NULL;
 	}
+	mutex_unlock(&tapas_cpu_lock);
 }
 
 static s32 tapas_filter_freq_qos(const struct freq_qos_request *req, s32 val)
 {
-	if (!READ_ONCE(tapas_thermal_bypass) || !req || req->type != FREQ_QOS_MAX)
+	bool bypass = READ_ONCE(tapas_thermal_bypass);
+	int i;
+
+	if (!req || req->type != FREQ_QOS_MAX)
 		return val;
-	if (tapas_cpu0_qos && req->qos == tapas_cpu0_qos &&
-	    val >= 0 && val < (s32)tapas_cpu0_max_khz)
-		return FREQ_QOS_MAX_DEFAULT_VALUE;
-	if (tapas_cpu4_qos && req->qos == tapas_cpu4_qos &&
-	    val >= 0 && val < (s32)tapas_cpu4_max_khz)
-		return FREQ_QOS_MAX_DEFAULT_VALUE;
+
+	for (i = 0; i < 2; i++) {
+		struct tapas_cpu_cluster *c = &tapas_clusters[i];
+		unsigned int cap;
+
+		if (!c->qos || req->qos != c->qos)
+			continue;
+		if (req == &c->cap_req)
+			return val;
+		cap = READ_ONCE(c->cap_khz);
+		if (req == c->user_req)
+			return (cap && (val < 0 || val > (s32)cap)) ?
+				(s32)cap : val;
+		if (bypass && val >= 0 && val < (s32)c->hw_max_khz)
+			return FREQ_QOS_MAX_DEFAULT_VALUE;
+		return val;
+	}
 	return val;
 }
 
@@ -94,14 +152,86 @@ static ssize_t thermal_bypass_store(struct kobject *kobj,
 	return count;
 }
 
+static ssize_t cpu_max_khz_show(int idx, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", READ_ONCE(tapas_clusters[idx].cap_khz));
+}
+
+static ssize_t cpu_max_khz_store(int idx, const char *buf, size_t count)
+{
+	struct tapas_cpu_cluster *c = &tapas_clusters[idx];
+	struct freq_qos_request *user_req = NULL;
+	unsigned int val, hw_max;
+	s32 tgt;
+
+	if (kstrtouint(buf, 0, &val))
+		return -EINVAL;
+
+	mutex_lock(&tapas_cpu_lock);
+	hw_max = c->hw_max_khz;
+	if (val && hw_max && val >= hw_max)
+		val = 0;
+	WRITE_ONCE(c->cap_khz, val);
+	tgt = val ? (s32)val : FREQ_QOS_MAX_DEFAULT_VALUE;
+	if (c->cap_active && freq_qos_request_active(&c->cap_req))
+		freq_qos_update_request(&c->cap_req, tgt);
+	if (c->user_req && freq_qos_request_active(c->user_req))
+		user_req = c->user_req;
+	mutex_unlock(&tapas_cpu_lock);
+
+	if (user_req) {
+		s32 utgt = val ? (s32)val :
+			(hw_max ? (s32)hw_max : FREQ_QOS_MAX_DEFAULT_VALUE);
+		freq_qos_update_request(user_req, utgt);
+	}
+	return count;
+}
+
+static ssize_t cpu0_max_khz_show(struct kobject *kobj,
+				 struct kobj_attribute *attr, char *buf)
+{
+	return cpu_max_khz_show(0, buf);
+}
+
+static ssize_t cpu0_max_khz_store(struct kobject *kobj,
+				  struct kobj_attribute *attr,
+				  const char *buf, size_t count)
+{
+	return cpu_max_khz_store(0, buf, count);
+}
+
+static ssize_t cpu4_max_khz_show(struct kobject *kobj,
+				 struct kobj_attribute *attr, char *buf)
+{
+	return cpu_max_khz_show(1, buf);
+}
+
+static ssize_t cpu4_max_khz_store(struct kobject *kobj,
+				  struct kobj_attribute *attr,
+				  const char *buf, size_t count)
+{
+	return cpu_max_khz_store(1, buf, count);
+}
+
 static struct kobj_attribute tapas_bypass_attr = __ATTR_RW(thermal_bypass);
+static struct kobj_attribute tapas_cpu0_max_attr = __ATTR_RW(cpu0_max_khz);
+static struct kobj_attribute tapas_cpu4_max_attr = __ATTR_RW(cpu4_max_khz);
+static struct attribute *tapas_oc_attrs[] = {
+	&tapas_bypass_attr.attr,
+	&tapas_cpu0_max_attr.attr,
+	&tapas_cpu4_max_attr.attr,
+	NULL,
+};
+static struct attribute_group tapas_oc_attr_group = {
+	.attrs = tapas_oc_attrs,
+};
 static struct kobject *tapas_oc_kobj;
 
 static int __init tapas_oc_sysfs_init(void)
 {
 	tapas_oc_kobj = kobject_create_and_add("tapas_oc", kernel_kobj);
 	if (tapas_oc_kobj &&
-	    sysfs_create_file(tapas_oc_kobj, &tapas_bypass_attr.attr)) {
+	    sysfs_create_group(tapas_oc_kobj, &tapas_oc_attr_group)) {
 		kobject_put(tapas_oc_kobj);
 		tapas_oc_kobj = NULL;
 	}

@@ -8,6 +8,8 @@ if [ "$ACTION" = "apply" ] || [ "$ACTION" = "save" ]; then
   BYPASS=${4:-1}
   PERF_MODE=${5:-0}
   CPU_GOV=${6:-auto}
+  CPU0_MAX=${7:-0}
+  CPU4_MAX=${8:-0}
 else
   . "$MODDIR/config.conf" 2>/dev/null
   GPU_MAX=${GPU_MAX:-1260000000}
@@ -15,11 +17,13 @@ else
   BYPASS=${BYPASS:-1}
   PERF_MODE=${PERF_MODE:-0}
   CPU_GOV=${CPU_GOV:-auto}
+  CPU0_MAX=${CPU0_MAX:-0}
+  CPU4_MAX=${CPU4_MAX:-0}
 fi
 
 if [ "$ACTION" = "save" ]; then
-  printf 'GPU_MAX=%s\nGPU_UV=%s\nBYPASS=%s\nPERF_MODE=%s\nCPU_GOV=%s\n' \
-    "$GPU_MAX" "$GPU_UV" "$BYPASS" "$PERF_MODE" "$CPU_GOV" > "$MODDIR/config.conf"
+  printf 'GPU_MAX=%s\nGPU_UV=%s\nBYPASS=%s\nPERF_MODE=%s\nCPU_GOV=%s\nCPU0_MAX=%s\nCPU4_MAX=%s\n' \
+    "$GPU_MAX" "$GPU_UV" "$BYPASS" "$PERF_MODE" "$CPU_GOV" "$CPU0_MAX" "$CPU4_MAX" > "$MODDIR/config.conf"
 fi
 
 w() {
@@ -121,6 +125,31 @@ if [ -d "$KGSL" ]; then
   fi
 fi
 
+EFF_C0=0
+EFF_C4=0
+if [ "$PERF_MODE" != "1" ]; then
+  if [ "$CPU0_MAX" -gt 0 ] 2>/dev/null; then
+    c0_max=$(cat /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq 2>/dev/null)
+    c0_min=$(cat /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_min_freq 2>/dev/null)
+    if [ -n "$c0_max" ] && [ "$CPU0_MAX" -lt "$c0_max" ] 2>/dev/null; then
+      EFF_C0=$CPU0_MAX
+      [ -n "$c0_min" ] && [ "$EFF_C0" -lt "$c0_min" ] 2>/dev/null && EFF_C0=$c0_min
+    fi
+  fi
+  if [ "$CPU4_MAX" -gt 0 ] 2>/dev/null; then
+    c4_max=$(cat /sys/devices/system/cpu/cpufreq/policy4/cpuinfo_max_freq 2>/dev/null)
+    c4_min=$(cat /sys/devices/system/cpu/cpufreq/policy4/cpuinfo_min_freq 2>/dev/null)
+    if [ -n "$c4_max" ] && [ "$CPU4_MAX" -lt "$c4_max" ] 2>/dev/null; then
+      EFF_C4=$CPU4_MAX
+      [ -n "$c4_min" ] && [ "$EFF_C4" -lt "$c4_min" ] 2>/dev/null && EFF_C4=$c4_min
+    fi
+  fi
+fi
+
+[ -w /proc/tapas_tune ] && w /proc/tapas_tune "cpu_cap $EFF_C0 $EFF_C4"
+w /sys/kernel/tapas_oc/cpu0_max_khz "$EFF_C0"
+w /sys/kernel/tapas_oc/cpu4_max_khz "$EFF_C4"
+
 for pol in /sys/devices/system/cpu/cpufreq/policy*; do
   [ -d "$pol" ] || continue
   pname=${pol##*/}
@@ -153,8 +182,15 @@ for pol in /sys/devices/system/cpu/cpufreq/policy*; do
       done
     fi
     [ -n "$tgt" ] && w "$pol/scaling_governor" "$tgt"
+    tgt_cap="$cmax"
+    if [ "$pname" = "policy0" ] && [ "$EFF_C0" -gt 0 ] 2>/dev/null; then
+      tgt_cap="$EFF_C0"
+    elif [ "$pname" != "policy0" ] && [ "$EFF_C4" -gt 0 ] 2>/dev/null; then
+      tgt_cap="$EFF_C4"
+    fi
+    [ -n "$cmin" ] && [ -n "$tgt_cap" ] && [ "$tgt_cap" -lt "$cmin" ] 2>/dev/null && tgt_cap="$cmin"
     [ -n "$cmin" ] && w "$pol/scaling_min_freq" "$cmin"
-    [ -n "$cmax" ] && w "$pol/scaling_max_freq" "$cmax"
+    [ -n "$tgt_cap" ] && w "$pol/scaling_max_freq" "$tgt_cap"
   fi
 done
 

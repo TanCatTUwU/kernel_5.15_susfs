@@ -13,55 +13,35 @@
 #include <linux/regulator/consumer.h>
 #include <linux/thermal.h>
 #include "thermal_core.h"
+#include "clk-rcg.h"
 #include <linux/kprobes.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/mutex.h>
 
-struct qcom_freq_tbl {
-	u64 freq;
-	u8 src;
-	u8 pre_div;
-	u16 m;
-	u16 n;
-	u16 pad;
-	const void *src_freq;
-};
-
 #define STOCK_NUM_FTBL 10
-static const struct qcom_freq_tbl stock_ftbl[STOCK_NUM_FTBL + 1] = {
-	{ 320000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 465000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 600000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 785000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 820000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 980000000ULL,  4, 1, 0, 0, 0, NULL },
-	{ 1025000000ULL, 4, 1, 0, 0, 0, NULL },
-	{ 1100000000ULL, 4, 1, 0, 0, 0, NULL },
-	{ 1114800000ULL, 4, 1, 0, 0, 0, NULL },
-	{ 1260000000ULL, 4, 1, 0, 0, 0, NULL },
-	{ 0 }
+static const struct freq_tbl stock_ftbl[STOCK_NUM_FTBL + 1] = {
+	F(320000000UL,  4, 1, 0, 0),
+	F(465000000UL,  4, 1, 0, 0),
+	F(600000000UL,  4, 1, 0, 0),
+	F(785000000UL,  4, 1, 0, 0),
+	F(820000000UL,  4, 1, 0, 0),
+	F(980000000UL,  4, 1, 0, 0),
+	F(1025000000UL, 4, 1, 0, 0),
+	F(1100000000UL, 4, 1, 0, 0),
+	F(1114800000UL, 4, 1, 0, 0),
+	F(1260000000UL, 4, 1, 0, 0),
+	{ }
 };
 
-static struct qcom_freq_tbl oc_ftbl[16];
-
-struct qcom_vdd_class {
-	const char		*class_name;
-	struct regulator	**regulator;
-	const char		**regulator_names;
-	int			num_regulators;
-	int			*vdd_uv;
-	int			*level_votes;
-	int			num_levels;
-	int			cur_level;
-};
+static struct freq_tbl oc_ftbl[16];
 
 static struct device *kgsl_dev;
 static u8 *kd;
 static struct devfreq *kgsl_df;
-static u8 *rcg_ptr;
-static void *orig_ftbl;
+static struct clk_rcg2 *gfx_rcg;
+static const struct freq_tbl *orig_ftbl;
 static unsigned long orig_rate_max[10];
 static u32 orig_pwr0_freq;
 static u32 orig_pwr0_vdd;
@@ -71,9 +51,13 @@ static unsigned long orig_min_freq = 320000000UL;
 
 static struct freq_constraints *cpu0_qos;
 static struct freq_constraints *cpu4_qos;
+static struct freq_qos_request *cpu0_user_max_req;
+static struct freq_qos_request *cpu4_user_max_req;
 static struct freq_constraints *gpu_qos;
 static u32 cpu0_max_khz = 1900800U;
 static u32 cpu4_max_khz = 2803200U;
+static u32 user_cpu0_cap_khz;
+static u32 user_cpu4_cap_khz;
 
 static u32 active_max_hz = 1260000000U;
 static u32 active_uv_corner = 464U;
@@ -106,6 +90,9 @@ static int find_kgsl(struct device *dev, const void *data)
 	return 0;
 }
 
+#ifndef NO_THERMAL_BYPASS
+#define BYPASS_SUPPORTED 1
+
 static bool is_cpu_gpu_cdev(const char *type)
 {
 	if (!type)
@@ -124,28 +111,44 @@ static bool is_cpu_gpu_cdev(const char *type)
 	return false;
 }
 
+static bool clamp_cpu_qos_val(struct freq_qos_request *req, s32 val,
+			      struct freq_constraints *qos,
+			      struct freq_qos_request *user_req,
+			      u32 cap_khz, u32 hw_max_khz, s32 *out)
+{
+	if (!qos || req->qos != qos)
+		return false;
+	if (req == user_req) {
+		if (cap_khz && (val < 0 || val > (s32)cap_khz)) {
+			*out = (s32)cap_khz;
+			return true;
+		}
+		return false;
+	}
+	if (READ_ONCE(thermal_bypass_on) && val >= 0 && val < (s32)hw_max_khz) {
+		*out = cap_khz ? (s32)cap_khz : FREQ_QOS_MAX_DEFAULT_VALUE;
+		return true;
+	}
+	return false;
+}
+
 static bool clamp_freq_qos_val(struct freq_qos_request *req, s32 val, s32 *out)
 {
 	s32 tgt_gpu;
+	u32 c0_cap = READ_ONCE(user_cpu0_cap_khz);
+	u32 c4_cap = READ_ONCE(user_cpu4_cap_khz);
 
 	if (!req || req->type != FREQ_QOS_MAX)
 		return false;
 
-	if (cpu0_qos && req->qos == cpu0_qos) {
-		if (val >= 0 && val < (s32)cpu0_max_khz) {
-			*out = FREQ_QOS_MAX_DEFAULT_VALUE;
-			return true;
-		}
-		return false;
-	}
-	if (cpu4_qos && req->qos == cpu4_qos) {
-		if (val >= 0 && val < (s32)cpu4_max_khz) {
-			*out = FREQ_QOS_MAX_DEFAULT_VALUE;
-			return true;
-		}
-		return false;
-	}
-	if (gpu_qos && req->qos == gpu_qos && !READ_ONCE(in_apply_gpu_cfg)) {
+	if (clamp_cpu_qos_val(req, val, cpu0_qos, cpu0_user_max_req,
+			      c0_cap, cpu0_max_khz, out))
+		return true;
+	if (clamp_cpu_qos_val(req, val, cpu4_qos, cpu4_user_max_req,
+			      c4_cap, cpu4_max_khz, out))
+		return true;
+	if (READ_ONCE(thermal_bypass_on) && gpu_qos && req->qos == gpu_qos &&
+	    !READ_ONCE(in_apply_gpu_cfg)) {
 		struct dev_pm_qos_request *kqos =
 			kd ? (struct dev_pm_qos_request *)(kd + 0x8b8) : NULL;
 		bool is_own = (kqos && req == &kqos->data.freq) ||
@@ -172,7 +175,9 @@ static int kp_freq_qos_upd_pre(struct kprobe *p, struct pt_regs *regs)
 	struct freq_qos_request *req;
 	s32 val, repl;
 
-	if (!READ_ONCE(thermal_bypass_on))
+	if (!READ_ONCE(thermal_bypass_on) &&
+	    !READ_ONCE(user_cpu0_cap_khz) &&
+	    !READ_ONCE(user_cpu4_cap_khz))
 		return 0;
 
 	req = (struct freq_qos_request *)regs->regs[0];
@@ -190,7 +195,9 @@ static int kp_freq_qos_app_pre(struct kprobe *p, struct pt_regs *regs)
 	enum pm_qos_req_action act;
 	s32 val, repl;
 
-	if (!READ_ONCE(thermal_bypass_on))
+	if (!READ_ONCE(thermal_bypass_on) &&
+	    !READ_ONCE(user_cpu0_cap_khz) &&
+	    !READ_ONCE(user_cpu4_cap_khz))
 		return 0;
 
 	req = (struct freq_qos_request *)regs->regs[0];
@@ -301,6 +308,14 @@ static void enable_kprobes(bool enable)
 		kprobes_active = false;
 	}
 }
+#else
+#define BYPASS_SUPPORTED 0
+static void enable_kprobes(bool enable)
+{
+	(void)enable;
+	kprobes_active = false;
+}
+#endif
 
 static void apply_gpu_cfg(u32 max_hz, u32 uv_corner)
 {
@@ -312,7 +327,7 @@ static void apply_gpu_cfg(u32 max_hz, u32 uv_corner)
 	struct dev_pm_qos_request *kgsl_qos;
 	u32 khz;
 
-	if (!rcg_ptr || !kd || !kgsl_df)
+	if (!gfx_rcg || !kd || !kgsl_df)
 		return;
 
 	memcpy(oc_ftbl, stock_ftbl, sizeof(stock_ftbl));
@@ -325,9 +340,9 @@ static void apply_gpu_cfg(u32 max_hz, u32 uv_corner)
 		oc_ftbl[STOCK_NUM_FTBL - 1].freq = max_hz;
 	}
 
-	*(void **)(rcg_ptr + 0x10) = oc_ftbl;
+	gfx_rcg->freq_tbl = oc_ftbl;
 
-	rate_max = *(unsigned long **)(rcg_ptr + 0x70);
+	rate_max = gfx_rcg->clkr.vdd_data.rate_max;
 	for (i = 0; i < 10; i++)
 		rate_max[i] = orig_rate_max[i];
 
@@ -446,14 +461,15 @@ static int tapas_tune_show(struct seq_file *m, void *v)
 	void __iomem *gpucc;
 	unsigned long *rate_max;
 	struct cpufreq_policy *pol0, *pol4;
-	struct qcom_vdd_class *vc;
+	struct clk_vdd_class *vc;
 	int i, vdd_lvl, reg_uv = -1, cur_lvl = -1, corner_uv = -1;
 
 	mutex_lock(&tune_lock);
-	seq_printf(m, "tapas_tune: gpu_max=%u vdd_cx_target=%u thermal_bypass=%d gpu_perf=%d kprobes=%d hits(upd=%d app=%d cdev=%d press=%d)\n",
-		   active_max_hz, active_uv_corner, thermal_bypass_on, gpu_perf_lock, kprobes_active,
+	seq_printf(m, "tapas_tune: gpu_max=%u vdd_cx_target=%u thermal_bypass=%d bypass_supported=%d gpu_perf=%d kprobes=%d hits(upd=%d app=%d cdev=%d press=%d) cpu0_cap=%u cpu4_cap=%u\n",
+		   active_max_hz, active_uv_corner, thermal_bypass_on, BYPASS_SUPPORTED, gpu_perf_lock, kprobes_active,
 		   atomic_read(&hits_qos_upd), atomic_read(&hits_qos_app),
-		   atomic_read(&hits_cdev), atomic_read(&hits_press));
+		   atomic_read(&hits_cdev), atomic_read(&hits_press),
+		   READ_ONCE(user_cpu0_cap_khz), READ_ONCE(user_cpu4_cap_khz));
 
 	core_clk = clk_get(kgsl_dev, "core_clk");
 	if (!IS_ERR(core_clk)) {
@@ -464,10 +480,10 @@ static int tapas_tune_show(struct seq_file *m, void *v)
 		clk_put(core_clk);
 	}
 
-	if (rcg_ptr) {
-		vc = *(struct qcom_vdd_class **)(rcg_ptr + 0x60);
-		rate_max = *(unsigned long **)(rcg_ptr + 0x70);
-		vdd_lvl = *(int *)(rcg_ptr + 0x7c);
+	if (gfx_rcg) {
+		vc = gfx_rcg->clkr.vdd_data.vdd_class;
+		rate_max = gfx_rcg->clkr.vdd_data.rate_max;
+		vdd_lvl = gfx_rcg->clkr.vdd_data.vdd_level;
 		if (vc) {
 			cur_lvl = vc->cur_level;
 			if (vc->vdd_uv && cur_lvl >= 0 && cur_lvl < vc->num_levels)
@@ -532,7 +548,7 @@ static ssize_t tapas_tune_write(struct file *file, const char __user *ubuf,
 {
 	char buf[64];
 	size_t len = min(count, sizeof(buf) - 1);
-	unsigned int val;
+	unsigned int val, c0, c4;
 
 	if (copy_from_user(buf, ubuf, len))
 		return -EFAULT;
@@ -546,7 +562,26 @@ static ssize_t tapas_tune_write(struct file *file, const char __user *ubuf,
 			apply_gpu_cfg(val, active_uv_corner);
 	} else if (sscanf(buf, "gpu_perf %u", &val) == 1) {
 		apply_gpu_perf(val != 0);
+	} else if (sscanf(buf, "cpu_cap %u %u", &c0, &c4) == 2) {
+		WRITE_ONCE(user_cpu0_cap_khz, (c0 && c0 < cpu0_max_khz) ? c0 : 0);
+		WRITE_ONCE(user_cpu4_cap_khz, (c4 && c4 < cpu4_max_khz) ? c4 : 0);
+		if (cpu0_qos) {
+			if (cpu0_user_max_req && freq_qos_request_active(cpu0_user_max_req))
+				freq_qos_update_request(cpu0_user_max_req,
+					user_cpu0_cap_khz ? (s32)user_cpu0_cap_khz : (s32)cpu0_max_khz);
+			cpufreq_update_policy(0);
+		}
+		if (cpu4_qos) {
+			if (cpu4_user_max_req && freq_qos_request_active(cpu4_user_max_req))
+				freq_qos_update_request(cpu4_user_max_req,
+					user_cpu4_cap_khz ? (s32)user_cpu4_cap_khz : (s32)cpu4_max_khz);
+			cpufreq_update_policy(4);
+		}
 	} else if (sscanf(buf, "bypass %u", &val) == 1) {
+#ifdef NO_THERMAL_BYPASS
+		WRITE_ONCE(thermal_bypass_on, false);
+		(void)val;
+#else
 		WRITE_ONCE(thermal_bypass_on, val != 0);
 		if (val) {
 			if (!kprobes_active)
@@ -565,6 +600,7 @@ static ssize_t tapas_tune_write(struct file *file, const char __user *ubuf,
 			if (cpu4_qos)
 				cpufreq_update_policy(4);
 		}
+#endif
 	}
 	mutex_unlock(&tune_lock);
 	return count;
@@ -616,12 +652,14 @@ static int __init tapas_tune_init(void)
 	if (pol) {
 		cpu0_qos = &pol->constraints;
 		cpu0_max_khz = pol->cpuinfo.max_freq;
+		cpu0_user_max_req = pol->max_freq_req;
 		cpufreq_cpu_put(pol);
 	}
 	pol = cpufreq_cpu_get(4);
 	if (pol) {
 		cpu4_qos = &pol->constraints;
 		cpu4_max_khz = pol->cpuinfo.max_freq;
+		cpu4_user_max_req = pol->max_freq_req;
 		cpufreq_cpu_put(pol);
 	}
 
@@ -632,9 +670,9 @@ static int __init tapas_tune_init(void)
 	}
 	hw = __clk_get_hw(core_clk);
 	rcg_hw = clk_hw_get_parent(hw);
-	rcg_ptr = (u8 *)rcg_hw - 0x30;
-	orig_ftbl = *(void **)(rcg_ptr + 0x10);
-	rm = *(unsigned long **)(rcg_ptr + 0x70);
+	gfx_rcg = container_of(rcg_hw, struct clk_rcg2, clkr.hw);
+	orig_ftbl = gfx_rcg->freq_tbl;
+	rm = gfx_rcg->clkr.vdd_data.rate_max;
 	for (i = 0; i < 10; i++)
 		orig_rate_max[i] = rm[i];
 	clk_put(core_clk);
@@ -642,10 +680,14 @@ static int __init tapas_tune_init(void)
 	proc_create("tapas_tune", 0644, NULL, &tapas_tune_fops);
 
 	mutex_lock(&tune_lock);
+#ifndef NO_THERMAL_BYPASS
 	if (init_bypass) {
 		WRITE_ONCE(thermal_bypass_on, true);
 		enable_kprobes(true);
 	}
+#else
+	WRITE_ONCE(thermal_bypass_on, false);
+#endif
 	if (init_gpu_max >= 320000000U && init_gpu_max <= 1800000000U &&
 	    (init_gpu_max != 1260000000U || init_uv != 464U)) {
 		apply_gpu_cfg(init_gpu_max, init_uv);
@@ -666,11 +708,17 @@ static void __exit tapas_tune_exit(void)
 	mutex_lock(&tune_lock);
 	WRITE_ONCE(thermal_bypass_on, false);
 	WRITE_ONCE(gpu_perf_lock, false);
+	WRITE_ONCE(user_cpu0_cap_khz, 0);
+	WRITE_ONCE(user_cpu4_cap_khz, 0);
+	if (cpu0_user_max_req && freq_qos_request_active(cpu0_user_max_req))
+		freq_qos_update_request(cpu0_user_max_req, (s32)cpu0_max_khz);
+	if (cpu4_user_max_req && freq_qos_request_active(cpu4_user_max_req))
+		freq_qos_update_request(cpu4_user_max_req, (s32)cpu4_max_khz);
 	enable_kprobes(false);
 
-	if (rcg_ptr && kd && kgsl_df) {
-		*(void **)(rcg_ptr + 0x10) = orig_ftbl;
-		rm = *(unsigned long **)(rcg_ptr + 0x70);
+	if (gfx_rcg && kd && kgsl_df) {
+		gfx_rcg->freq_tbl = orig_ftbl;
+		rm = gfx_rcg->clkr.vdd_data.rate_max;
 		for (i = 0; i < 10; i++)
 			rm[i] = orig_rate_max[i];
 

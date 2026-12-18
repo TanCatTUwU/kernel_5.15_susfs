@@ -121,6 +121,27 @@
       color: var(--md-on-tertiary-container);
     }
 
+    .pill-toggle {
+      background: var(--md-surface-high);
+      color: var(--md-on-surface-variant);
+      border: 1px solid color-mix(in srgb, var(--md-outline-variant) 75%, transparent);
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .pill-toggle.active {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-color: transparent;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
     .pill-dot {
       width: 6px;
       height: 6px;
@@ -297,6 +318,12 @@
       left: 22px;
     }
 
+    .switch:disabled,
+    .switch-row.disabled {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+
     .dd-trigger {
       width: 100%;
       display: flex;
@@ -416,6 +443,16 @@
 
     .md-slider.extreme {
       --track-accent: var(--md-error);
+    }
+
+    .md-slider:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .slider-box.disabled .slider-ticks {
+      opacity: 0.48;
+      pointer-events: none;
     }
 
     .md-slider::-webkit-slider-thumb {
@@ -692,6 +729,22 @@
       color: var(--md-on-primary);
     }
 
+    .btn-outline {
+      grid-column: 1 / -1;
+      background: var(--md-surface-container);
+      color: var(--md-on-surface-variant);
+      border: 1px solid var(--md-outline-variant);
+    }
+
+    .raw-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--md-on-surface-variant);
+      margin-top: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
     .raw-box {
       padding: 14px 16px;
     }
@@ -751,12 +804,18 @@
         <h1 id="appTitle" class="title">tapas OC Tuner</h1>
         <p id="appSubtitle" class="subtitle">Performance controller &middot; TanCatTUwU</p>
       </div>
-      <button type="button" class="icon-btn" onclick="refreshAll(true)" title="Refresh live status" aria-label="Refresh live status">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-          <polyline points="21 3 21 9 15 9" />
-        </svg>
-      </button>
+      <div class="topbar-actions">
+        <button id="autoPollBtn" type="button" class="pill pill-toggle" onclick="toggleAutoPoll()" aria-pressed="false">
+          <span class="pill-dot"></span>
+          Live 1.5s
+        </button>
+        <button type="button" class="icon-btn" onclick="refreshAll(true)" title="Refresh live status" aria-label="Refresh live status">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+      </div>
     </header>
 
     <section class="hero">
@@ -768,7 +827,7 @@
         <div>
           <div class="metric-label">GPU Max</div>
           <div id="heroGpu" class="metric-val">1260.0</div>
-          <div class="metric-sub">MHz</div>
+          <div id="heroGpuLive" class="metric-sub">MHz</div>
         </div>
         <div>
           <div class="metric-label">VDD Corner</div>
@@ -784,17 +843,18 @@
       <div class="hero-foot">
         <span>Gold <strong id="cpuGold">-- MHz</strong></span>
         <span>Silver <strong id="cpuSilver">-- MHz</strong></span>
-        <span>Hits <strong id="kprobeHits">--</strong></span>
+        <span>DDR <strong id="ddrFreq">--</strong></span>
       </div>
       <div class="hero-foot" style="margin-top: 8px; padding-top: 8px;">
         <span>Mode <strong id="heroPerfMode">Balanced</strong></span>
         <span>Gov <strong id="heroCpuGov">--</strong></span>
+        <span>Hits <strong id="kprobeHits">--</strong></span>
         <span>Sys <strong id="heroSysFlags">--</strong></span>
       </div>
     </section>
 
     <section class="card">
-      <div class="switch-row">
+      <div id="bypassRow" class="switch-row">
         <div>
           <div class="row-title">CPU &amp; GPU Thermal Bypass</div>
           <div id="bypassDesc" class="row-desc">
@@ -900,6 +960,60 @@
         </div>
       </div>
 
+      <div class="divider"></div>
+
+      <div id="cpu4Box" class="slider-box">
+        <div class="slider-head">
+          <div>
+            <div class="row-title">Gold CPU Ceiling (policy4)</div>
+            <div id="cpu4TagDesc" class="row-desc">Auto &middot; Full cluster ceiling</div>
+          </div>
+          <span id="cpu4Badge" class="dd-summary dd-summary-primary">Auto (2803.2)</span>
+        </div>
+        <div class="slider-wrap">
+          <input
+            id="cpu4Slider"
+            class="md-slider"
+            type="range"
+            min="0"
+            max="8"
+            step="1"
+            value="8"
+            aria-label="Gold CPU Ceiling (policy4)"
+            oninput="onCpuSliderInput(4, this.value)"
+            onchange="onCpuSliderCommit(4, this.value)"
+          />
+          <div id="cpu4Ticks" class="slider-ticks"></div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div id="cpu0Box" class="slider-box">
+        <div class="slider-head">
+          <div>
+            <div class="row-title">Silver CPU Ceiling (policy0)</div>
+            <div id="cpu0TagDesc" class="row-desc">Auto &middot; Full cluster ceiling</div>
+          </div>
+          <span id="cpu0Badge" class="dd-summary dd-summary-primary">Auto (1900.8)</span>
+        </div>
+        <div class="slider-wrap">
+          <input
+            id="cpu0Slider"
+            class="md-slider"
+            type="range"
+            min="0"
+            max="6"
+            step="1"
+            value="6"
+            aria-label="Silver CPU Ceiling (policy0)"
+            oninput="onCpuSliderInput(0, this.value)"
+            onchange="onCpuSliderCommit(0, this.value)"
+          />
+          <div id="cpu0Ticks" class="slider-ticks"></div>
+        </div>
+      </div>
+
       <div id="ocGuardBanner" class="guard-banner hidden">
         Frequencies above 1260 MHz automatically lock <code>pwr[0]</code> to corner <strong>464 (SUPER_TURBO)</strong> for stability.
       </div>
@@ -911,6 +1025,7 @@
     <section class="actions">
       <button type="button" onclick="applyLive()" class="btn btn-tonal">Apply Live Now</button>
       <button type="button" onclick="saveBootConfig()" class="btn btn-filled">Apply &amp; Save Boot</button>
+      <button type="button" onclick="resetToStock()" class="btn btn-outline">Reset to Stock Defaults</button>
     </section>
 
     <section class="card">
@@ -920,14 +1035,17 @@
             <svg class="dd-arrow" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="currentColor" d="M8 5v14l11-7z" />
             </svg>
-            <span class="dd-label">Live Kernel Readout</span>
+            <span class="dd-label">Live Kernel &amp; Boot Diagnostics</span>
           </span>
           <span id="procStatusBadge" class="dd-summary dd-summary-neutral">/proc/tapas_tune</span>
         </button>
         <div class="dd-panel">
           <div class="dd-inner">
             <div class="raw-box">
+              <div class="raw-label">/proc/tapas_tune</div>
               <pre id="procPreview" class="raw-pre">Waiting for telemetry...</pre>
+              <div class="raw-label">last_boot.log</div>
+              <pre id="bootLogPreview" class="raw-pre">No boot log recorded yet</pre>
             </div>
           </div>
         </div>
@@ -999,41 +1117,70 @@
     ];
 
     const PRESETS = {
-      safe_uv: { gpuHz: 1260000000, uv: 384, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Safe UV', sub: '1260.0 MHz @ 384 · Bypass ON' },
-      cons_uv: { gpuHz: 1260000000, uv: 416, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Conservative UV', sub: '1260.0 MHz @ 416 · Bypass ON' },
-      daily_oc: { gpuHz: 1324800000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'schedhorizon', label: 'Daily OC', sub: '1324.8 MHz @ 464 · schedhorizon · Bypass ON' },
-      max_oc: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'auto', label: 'Max OC', sub: '1344.0 MHz @ 464 · Bypass ON' },
-      bench_max: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 1, cpuGov: 'auto', label: 'Benchmark Max', sub: '1344.0 MHz @ 464 · Full Perf Lock' },
+      safe_uv: { gpuHz: 1260000000, uv: 384, bypass: 1, perfMode: 0, cpuGov: 'auto', cpu0Cap: 0, cpu4Cap: 0, label: 'Safe UV', sub: '1260.0 MHz @ 384 · Bypass ON' },
+      cons_uv: { gpuHz: 1260000000, uv: 416, bypass: 1, perfMode: 0, cpuGov: 'auto', cpu0Cap: 0, cpu4Cap: 0, label: 'Conservative UV', sub: '1260.0 MHz @ 416 · Bypass ON' },
+      daily_oc: { gpuHz: 1324800000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'schedhorizon', cpu0Cap: 0, cpu4Cap: 0, label: 'Daily OC', sub: '1324.8 MHz @ 464 · schedhorizon · Bypass ON' },
+      max_oc: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 0, cpuGov: 'auto', cpu0Cap: 0, cpu4Cap: 0, label: 'Max OC', sub: '1344.0 MHz @ 464 · Bypass ON' },
+      bench_max: { gpuHz: 1344000000, uv: 464, bypass: 1, perfMode: 1, cpuGov: 'auto', cpu0Cap: 0, cpu4Cap: 0, label: 'Benchmark Max', sub: '1344.0 MHz @ 464 · Full Perf Lock' },
     };
 
     const state = {
       device: 'tapas',
-      kernelVer: '5.15.216',
+      kernelVer: '5.15.227',
       modDir: '/data/adb/modules/tapas_oc',
       gpuHz: 1260000000,
       uv: 384,
       bypass: 1,
       perfMode: 0,
       cpuGov: 'auto',
+      cpu0Cap: 0,
+      cpu4Cap: 0,
       savedGpuHz: 1260000000,
       savedUv: 384,
       savedBypass: 1,
       savedPerfMode: 0,
       savedCpuGov: 'auto',
+      savedCpu0Cap: 0,
+      savedCpu4Cap: 0,
       availGovs: ['walt', 'schedhorizon', 'schedutil', 'performance'],
+      cpu0Bins: [1900800, 1804800, 1516800, 1190400, 940800, 691200, 300000],
+      cpu4Bins: [2803200, 2592000, 2400000, 2208000, 1766400, 1344000, 1056000, 806400, 300000],
       liveGov: 'walt',
       sysFlags: 'MGLRU · LZ4 · BBR3',
       hasSysfsBypass: true,
+      bypassSupported: true,
       moduleLoaded: false,
       cpu0Max: '--',
       cpu4Max: '--',
+      cpu0Cur: '',
+      cpu4Cur: '',
+      gpuLiveSub: 'MHz',
+      ddrFreq: '--',
       hits: '--',
       temps: '-- / --',
       rawProc: '',
+      bootLog: '',
       activePreset: 'safe_uv',
       pendingRiskHz: null,
+      autoPoll: false,
+      pollTimer: null,
+      pollingBusy: false,
+      lastOptsSig: '',
+      lastCpuTicksSig: { 0: '', 4: '' },
       hasKsuBridge: typeof window.ksu !== 'undefined' && typeof window.ksu.exec === 'function',
     };
+
+    function isDirty() {
+      return (
+        state.gpuHz !== state.savedGpuHz ||
+        state.uv !== state.savedUv ||
+        state.bypass !== state.savedBypass ||
+        state.perfMode !== state.savedPerfMode ||
+        state.cpuGov !== state.savedCpuGov ||
+        state.cpu0Cap !== state.savedCpu0Cap ||
+        state.cpu4Cap !== state.savedCpu4Cap
+      );
+    }
 
     function execRoot(cmd) {
       if (!state.hasKsuBridge) {
@@ -1074,6 +1221,17 @@
     }
 
     function buildDropdownOptions() {
+      const optsSig = [
+        state.activePreset || '',
+        state.uv,
+        state.gpuHz,
+        state.cpuGov,
+        state.perfMode,
+        state.availGovs.join(','),
+      ].join('|');
+      if (optsSig === state.lastOptsSig) return;
+      state.lastOptsSig = optsSig;
+
       document.getElementById('presetOptions').innerHTML = Object.entries(PRESETS).map(([key, p]) => {
         const active = state.activePreset === key;
         return `
@@ -1111,6 +1269,7 @@
             <span>${checkMark(active)}</span>
           </button>`;
       }).join('');
+
     }
 
     function detectPreset() {
@@ -1118,9 +1277,11 @@
         if (
           p.gpuHz === state.gpuHz &&
           p.uv === state.uv &&
-          p.bypass === state.bypass &&
+          (state.bypassSupported ? p.bypass === state.bypass : state.bypass === 0) &&
           p.perfMode === state.perfMode &&
-          p.cpuGov === state.cpuGov
+          p.cpuGov === state.cpuGov &&
+          state.cpu0Cap === p.cpu0Cap &&
+          state.cpu4Cap === p.cpu4Cap
         ) {
           return key;
         }
@@ -1145,15 +1306,133 @@
 
     const GPU_TICK_INDICES = [0, 3, 7, 13, 17, 22];
 
-    function buildGpuTicks() {
-      const container = document.getElementById('gpuTicks');
-      const maxIdx = Math.max(1, GPU_STEPS.length - 1);
-      container.innerHTML = GPU_TICK_INDICES.map((idx) => {
-        const step = GPU_STEPS[idx];
-        const ratio = idx / maxIdx;
-        const text = Math.round(step.hz / 1e6);
-        return `<button type="button" class="slider-tick" data-idx="${idx}" style="left: calc(11px + (100% - 22px) * ${ratio.toFixed(6)});" onclick="onGpuSliderCommit(${idx})">${text}</button>`;
+    function renderSliderTicksHtml(maxIdx, indices, labelFn, commitFnCall) {
+      const denom = Math.max(1, maxIdx);
+      return indices.map((idx) => {
+        const ratio = idx / denom;
+        return `<button type="button" class="slider-tick" data-idx="${idx}" style="left: calc(11px + (100% - 22px) * ${ratio.toFixed(6)});" onclick="${commitFnCall(idx)}">${labelFn(idx)}</button>`;
       }).join('');
+    }
+
+    function buildGpuTicks() {
+      document.getElementById('gpuTicks').innerHTML = renderSliderTicksHtml(
+        GPU_STEPS.length - 1,
+        GPU_TICK_INDICES,
+        (idx) => Math.round(GPU_STEPS[idx].hz / 1e6),
+        (idx) => `onGpuSliderCommit(${idx})`
+      );
+    }
+
+    function getCpuAscBins(cluster) {
+      const raw = cluster === 0 ? state.cpu0Bins : state.cpu4Bins;
+      return Array.from(new Set(raw)).sort((a, b) => a - b);
+    }
+
+    function cpuCapToIndex(ascBins, cap) {
+      if (!ascBins.length) return 0;
+      const maxIdx = ascBins.length - 1;
+      if (!cap || cap >= ascBins[maxIdx]) return maxIdx;
+      let best = 0;
+      let bestDiff = Infinity;
+      for (let i = 0; i < ascBins.length; i++) {
+        const d = Math.abs(ascBins[i] - cap);
+        if (d < bestDiff) {
+          bestDiff = d;
+          best = i;
+        }
+      }
+      return best;
+    }
+
+    function cpuIndexToCap(ascBins, idx) {
+      if (!ascBins.length) return 0;
+      const maxIdx = ascBins.length - 1;
+      const clamped = Math.max(0, Math.min(maxIdx, idx));
+      return clamped === maxIdx ? 0 : ascBins[clamped];
+    }
+
+    function pickCpuTickIndices(ascBins) {
+      if (!ascBins.length) return [];
+      const maxIdx = ascBins.length - 1;
+      if (maxIdx <= 4) return ascBins.map((_, i) => i);
+      const slots = maxIdx >= 8 ? 4 : 3;
+      const set = new Set([0, maxIdx]);
+      for (let s = 1; s < slots; s++) {
+        set.add(Math.round((s * maxIdx) / slots));
+      }
+      return Array.from(set).sort((a, b) => a - b);
+    }
+
+    function buildCpuTicksIfNeeded(cluster, ascBins) {
+      const sig = ascBins.join(',');
+      if (state.lastCpuTicksSig[cluster] === sig) return;
+      state.lastCpuTicksSig[cluster] = sig;
+      const elId = cluster === 0 ? 'cpu0Ticks' : 'cpu4Ticks';
+      const ticks = pickCpuTickIndices(ascBins);
+      document.getElementById(elId).innerHTML = renderSliderTicksHtml(
+        ascBins.length - 1,
+        ticks,
+        (idx) => Math.round(ascBins[idx] / 1000),
+        (idx) => `onCpuSliderCommit(${cluster}, ${idx})`
+      );
+    }
+
+    function updateCpuSliderVisual(cluster, overrideIdx) {
+      const ascBins = getCpuAscBins(cluster);
+      if (!ascBins.length) return;
+      buildCpuTicksIfNeeded(cluster, ascBins);
+      const maxIdx = ascBins.length - 1;
+      const cap = cluster === 0 ? state.cpu0Cap : state.cpu4Cap;
+      const idx = typeof overrideIdx === 'number'
+        ? Math.max(0, Math.min(maxIdx, overrideIdx))
+        : cpuCapToIndex(ascBins, cap);
+      const effCap = typeof overrideIdx === 'number' ? cpuIndexToCap(ascBins, idx) : cap;
+      const khz = effCap > 0 ? effCap : ascBins[maxIdx];
+      const topMhz = (ascBins[maxIdx] / 1000).toFixed(1);
+      const ratio = maxIdx > 0 ? idx / maxIdx : 1;
+      const locked = state.perfMode === 1;
+
+      const box = document.getElementById(cluster === 0 ? 'cpu0Box' : 'cpu4Box');
+      const slider = document.getElementById(cluster === 0 ? 'cpu0Slider' : 'cpu4Slider');
+      const badge = document.getElementById(cluster === 0 ? 'cpu0Badge' : 'cpu4Badge');
+      const desc = document.getElementById(cluster === 0 ? 'cpu0TagDesc' : 'cpu4TagDesc');
+      const ticksSel = cluster === 0 ? '#cpu0Ticks .slider-tick' : '#cpu4Ticks .slider-tick';
+
+      box.classList.toggle('disabled', locked);
+      slider.max = String(maxIdx);
+      slider.value = String(locked ? maxIdx : idx);
+      slider.disabled = locked;
+      slider.style.setProperty('--pct', (locked ? 1 : ratio).toFixed(6));
+
+      badge.textContent = locked
+        ? `Perf Lock (${topMhz})`
+        : effCap > 0
+        ? `${(khz / 1000).toFixed(1)} MHz`
+        : `Auto (${topMhz})`;
+      badge.className = `dd-summary ${locked ? 'dd-summary-neutral' : 'dd-summary-primary'}`;
+      desc.textContent = locked
+        ? 'Overridden to full hardware clock while Perf Lock is active'
+        : effCap > 0
+        ? 'Hard cluster ceiling enforced across thermals & PowerHAL'
+        : 'Auto · Full cluster ceiling';
+
+      document.querySelectorAll(ticksSel).forEach((el) => {
+        el.classList.toggle('active', !locked && Number(el.dataset.idx) === idx);
+      });
+    }
+
+    function onCpuSliderInput(cluster, rawIdx) {
+      updateCpuSliderVisual(cluster, Number(rawIdx));
+    }
+
+    function onCpuSliderCommit(cluster, rawIdx) {
+      if (state.perfMode === 1) return;
+      const ascBins = getCpuAscBins(cluster);
+      const nextCap = cpuIndexToCap(ascBins, Number(rawIdx));
+      if (cluster === 0) state.cpu0Cap = nextCap;
+      else state.cpu4Cap = nextCap;
+      state.activePreset = detectPreset();
+      render();
     }
 
     function updateGpuSliderVisual(idx, overrideHz) {
@@ -1264,6 +1543,10 @@
     }
 
     function toggleBypass() {
+      if (state.moduleLoaded && !state.bypassSupported) {
+        showSnack('Thermal bypass disabled in No-Thermal-Bypass build');
+        return;
+      }
       state.bypass = state.bypass ? 0 : 1;
       state.activePreset = detectPreset();
       render();
@@ -1280,13 +1563,72 @@
       if (!p) return;
       state.gpuHz = p.gpuHz;
       state.uv = p.uv;
-      state.bypass = p.bypass;
+      state.bypass = state.bypassSupported ? p.bypass : 0;
       state.perfMode = p.perfMode;
       state.cpuGov = p.cpuGov;
+      state.cpu0Cap = p.cpu0Cap || 0;
+      state.cpu4Cap = p.cpu4Cap || 0;
       state.activePreset = key;
       toggleDropdown('ddPresets', false);
       render();
     }
+
+    async function resetToStock() {
+      state.gpuHz = 1260000000;
+      state.uv = 464;
+      state.bypass = 0;
+      state.perfMode = 0;
+      state.cpuGov = 'auto';
+      state.cpu0Cap = 0;
+      state.cpu4Cap = 0;
+      state.activePreset = detectPreset();
+      render();
+      await saveBootConfig();
+      showSnack('Reset to stock clocks & saved boot defaults');
+    }
+
+    function stopAutoPollTimer() {
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+    }
+
+    function startAutoPollTimer() {
+      stopAutoPollTimer();
+      if (!state.autoPoll || document.hidden) return;
+      state.pollTimer = setInterval(async () => {
+        if (state.pollingBusy || document.hidden) return;
+        state.pollingBusy = true;
+        try {
+          await refreshAll(false, true);
+        } finally {
+          state.pollingBusy = false;
+        }
+      }, 1500);
+    }
+
+    function toggleAutoPoll() {
+      state.autoPoll = !state.autoPoll;
+      if (state.autoPoll) {
+        refreshAll(false, true);
+        startAutoPollTimer();
+        showSnack('Live 1.5s polling enabled');
+      } else {
+        stopAutoPollTimer();
+        showSnack('Live polling paused');
+      }
+      render();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopAutoPollTimer();
+      } else if (state.autoPoll) {
+        refreshAll(false, true);
+        startAutoPollTimer();
+      }
+    });
 
     function showSnack(msg) {
       const el = document.getElementById('snackbar');
@@ -1301,7 +1643,7 @@
 
     function buildApplyShell(persist) {
       const mode = persist ? 'save' : 'apply';
-      return `sh "${state.modDir}/perf.sh" ${mode} ${state.gpuHz} ${state.uv} ${state.bypass} ${state.perfMode} ${state.cpuGov}`;
+      return `sh "${state.modDir}/perf.sh" ${mode} ${state.gpuHz} ${state.uv} ${state.bypass} ${state.perfMode} ${state.cpuGov} ${state.cpu0Cap} ${state.cpu4Cap}`;
     }
 
     async function applyLive() {
@@ -1310,7 +1652,7 @@
         showSnack(res.stderr || 'Failed to apply live settings');
         return;
       }
-      await refreshAll(false);
+      await refreshAll(false, true);
       showSnack(`Applied ${(state.gpuHz / 1e6).toFixed(1)} MHz @ ${state.uv}${state.perfMode ? ' · Perf Lock' : ''}`);
     }
 
@@ -1325,54 +1667,88 @@
       state.savedBypass = state.bypass;
       state.savedPerfMode = state.perfMode;
       state.savedCpuGov = state.cpuGov;
-      await refreshAll(false);
+      state.savedCpu0Cap = state.cpu0Cap;
+      state.savedCpu4Cap = state.cpu4Cap;
+      await refreshAll(false, false);
       showSnack('Applied live and saved boot config');
     }
 
-    function parseProcOutput(txt) {
+    function parseProcOutput(txt, syncControls) {
       state.rawProc = txt;
-      const head = txt.match(/gpu_max=(\d+)\s+vdd_cx_target=(\d+)\s+thermal_bypass=(\d+)(?:\s+gpu_perf=(\d+))?/);
+      const head = txt.match(/gpu_max=(\d+)\s+vdd_cx_target=(\d+)\s+thermal_bypass=(\d+)(?:\s+bypass_supported=(\d+))?(?:\s+gpu_perf=(\d+))?/);
       if (head) {
         state.moduleLoaded = true;
-        state.gpuHz = Number(head[1]);
-        state.uv = Number(head[2]);
-        state.bypass = Number(head[3]);
-        if (typeof head[4] !== 'undefined') state.perfMode = Number(head[4]);
+        if (typeof head[4] !== 'undefined') {
+          state.bypassSupported = Number(head[4]) !== 0;
+        }
+        if (syncControls) {
+          state.gpuHz = Number(head[1]);
+          state.uv = Number(head[2]);
+          state.bypass = state.bypassSupported ? Number(head[3]) : 0;
+          if (typeof head[5] !== 'undefined') state.perfMode = Number(head[5]);
+        } else if (!state.bypassSupported) {
+          state.bypass = 0;
+        }
       }
       const hits = txt.match(/hits\(upd=(\d+)\s+app=\d+\s+cdev=(\d+)/);
       if (hits) state.hits = `upd ${hits[1]} · cdev ${hits[2]}`;
-      const c0 = txt.match(/cpu0:\s+cur=\d+\s+min=\d+\s+max=(\d+)/);
-      if (c0) state.cpu0Max = `${(Number(c0[1]) / 1000).toFixed(1)} MHz`;
-      const c4 = txt.match(/cpu4:\s+cur=\d+\s+min=\d+\s+max=(\d+)/);
-      if (c4) state.cpu4Max = `${(Number(c4[1]) / 1000).toFixed(1)} MHz`;
+      const c0 = txt.match(/cpu0:\s+cur=(\d+)\s+min=\d+\s+max=(\d+)/);
+      if (c0) {
+        state.cpu0Cur = `${(Number(c0[1]) / 1000).toFixed(0)}`;
+        state.cpu0Max = `${state.cpu0Cur}/${(Number(c0[2]) / 1000).toFixed(1)} MHz`;
+      }
+      const c4 = txt.match(/cpu4:\s+cur=(\d+)\s+min=\d+\s+max=(\d+)/);
+      if (c4) {
+        state.cpu4Cur = `${(Number(c4[1]) / 1000).toFixed(0)}`;
+        state.cpu4Max = `${state.cpu4Cur}/${(Number(c4[2]) / 1000).toFixed(1)} MHz`;
+      }
+      const caps = txt.match(/cpu0_cap=(\d+)\s+cpu4_cap=(\d+)/);
+      if (syncControls && caps) {
+        state.cpu0Cap = Number(caps[1]);
+        state.cpu4Cap = Number(caps[2]);
+      }
     }
 
-    function parseSavedConf(txt) {
+    function parseSavedConf(txt, syncControls) {
       const g = txt.match(/^GPU_MAX=(\d+)/m);
       const u = txt.match(/^GPU_UV=(\d+)/m);
       const b = txt.match(/^BYPASS=(\d+)/m);
       const pm = txt.match(/^PERF_MODE=(\d+)/m);
       const cg = txt.match(/^CPU_GOV=(\S+)/m);
+      const c0m = txt.match(/^CPU0_MAX=(\d+)/m);
+      const c4m = txt.match(/^CPU4_MAX=(\d+)/m);
       if (g) state.savedGpuHz = Number(g[1]);
       if (u) state.savedUv = Number(u[1]);
       if (b) state.savedBypass = Number(b[1]);
       if (pm) state.savedPerfMode = Number(pm[1]);
       if (cg) {
         state.savedCpuGov = cg[1].trim();
-        state.cpuGov = state.savedCpuGov;
+        if (syncControls) state.cpuGov = state.savedCpuGov;
+      }
+      if (c0m) {
+        state.savedCpu0Cap = Number(c0m[1]);
+        if (syncControls) state.cpu0Cap = state.savedCpu0Cap;
+      }
+      if (c4m) {
+        state.savedCpu4Cap = Number(c4m[1]);
+        if (syncControls) state.cpu4Cap = state.savedCpu4Cap;
       }
     }
 
-    async function refreshAll(notify) {
+    async function refreshAll(notify, fromPoll) {
+      const syncControls = !fromPoll || !isDirty();
       if (!state.hasKsuBridge) {
         state.moduleLoaded = true;
-        state.cpu0Max = '1900.8 MHz';
-        state.cpu4Max = '2803.2 MHz';
+        state.cpu0Max = '1900/1900.8 MHz';
+        state.cpu4Max = '2803/2803.2 MHz';
+        state.gpuLiveSub = '1260 MHz · 18% busy';
+        state.ddrFreq = '2092 MHz';
         state.hits = 'preview';
         state.temps = '48°C / 45°C';
         state.liveGov = state.perfMode ? 'performance' : (state.cpuGov === 'auto' ? 'walt' : state.cpuGov);
         state.sysFlags = 'MGLRU · LZ4 · BBR3 · SSG';
         state.rawProc = 'Preview mode (no KSU WebView bridge)';
+        state.bootLog = 'Preview mode (boot diagnostics show /data/adb/modules/tapas_oc/last_boot.log on device)';
         render();
         return;
       }
@@ -1381,8 +1757,17 @@
         'echo "DEV=$(getprop ro.product.device)"',
         'echo "REL=$(uname -r)"',
         'echo "SYSBYP=$(cat /sys/kernel/tapas_oc/thermal_bypass 2>/dev/null || echo NA)"',
+        'echo "CPU0CAP=$(cat /sys/kernel/tapas_oc/cpu0_max_khz 2>/dev/null || echo NA)"',
+        'echo "CPU4CAP=$(cat /sys/kernel/tapas_oc/cpu4_max_khz 2>/dev/null || echo NA)"',
+        'echo "CPU0SMAX=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null || true)"',
+        'echo "CPU4SMAX=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 2>/dev/null || true)"',
         'echo "GOVAV=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_available_governors 2>/dev/null || true)"',
         'echo "GOVCUR=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_governor 2>/dev/null || echo --)"',
+        'echo "CPU0BINS=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies 2>/dev/null || true)"',
+        'echo "CPU4BINS=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_available_frequencies 2>/dev/null || true)"',
+        'echo "GPUMHZ=$(cat /sys/class/kgsl/kgsl-3d0/clock_mhz 2>/dev/null || true)"',
+        'echo "GPUBUSY=$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null || true)"',
+        'echo "DDRCUR=$(cat /sys/devices/system/cpu/bus_dcvs/DDR/*/cur_freq 2>/dev/null | head -n 1 || true)"',
         'echo "MGLRU=$(cat /sys/kernel/mm/lru_gen/enabled 2>/dev/null || echo 0)"',
         'echo "TCP=$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo --)"',
         'echo "IOSCH=$(cat /sys/block/sda/queue/scheduler 2>/dev/null | sed -n "s/.*\\[\\([^]]*\\)\\].*/\\1/p")"',
@@ -1390,15 +1775,22 @@
         `cat "${state.modDir}/config.conf" 2>/dev/null || true`,
         'echo "---TEMPS---"',
         'for z in /sys/class/thermal/thermal_zone*; do [ -r "$z/type" ] && printf "%s:%s\\n" "$(cat "$z/type")" "$(cat "$z/temp" 2>/dev/null)"; done | grep -iE "cpu|gpu|gpuss" | head -n 12',
+        'echo "---BOOTLOG---"',
+        `cat "${state.modDir}/last_boot.log" 2>/dev/null || true`,
         'echo "---PROC---"',
         'cat /proc/tapas_tune 2>/dev/null || echo "UNLOADED"',
       ].join('; ');
 
       const res = await execRoot(probeCmd);
       const out = res.stdout || '';
-      const parts = out.split('---PROC---\n');
-      const metaPart = parts[0] || '';
-      const procPart = (parts[1] || '').trim();
+      const procSplit = out.split('---PROC---\n');
+      const beforeProc = procSplit[0] || '';
+      const procPart = (procSplit[1] || '').trim();
+      const bootSplit = beforeProc.split('---BOOTLOG---\n');
+      const metaAndTemps = bootSplit[0] || '';
+      state.bootLog = (bootSplit[1] || '').trim() || 'No boot log recorded yet';
+      const metaPart = metaAndTemps.split('---TEMPS---\n')[0] || '';
+      const tempPart = metaAndTemps.split('---TEMPS---\n')[1] || '';
 
       const devM = metaPart.match(/^DEV=(.+)$/m);
       if (devM && devM[1].trim()) state.device = devM[1].trim();
@@ -1411,6 +1803,29 @@
       const gcM = metaPart.match(/^GOVCUR=(.+)$/m);
       if (gcM && gcM[1].trim()) state.liveGov = gcM[1].trim();
 
+      const c0bM = metaPart.match(/^CPU0BINS=(.+)$/m);
+      if (c0bM && c0bM[1].trim()) {
+        state.cpu0Bins = c0bM[1].trim().split(/\s+/).map(Number).filter((n) => n > 0).sort((a, b) => b - a);
+      }
+      const c4bM = metaPart.match(/^CPU4BINS=(.+)$/m);
+      if (c4bM && c4bM[1].trim()) {
+        state.cpu4Bins = c4bM[1].trim().split(/\s+/).map(Number).filter((n) => n > 0).sort((a, b) => b - a);
+      }
+
+      const gMhzM = metaPart.match(/^GPUMHZ=(.+)$/m);
+      const gBusyM = metaPart.match(/^GPUBUSY=(.+)$/m);
+      const liveMhz = gMhzM ? gMhzM[1].trim() : '';
+      const liveBusy = gBusyM ? gBusyM[1].trim() : '';
+      if (liveMhz && liveBusy) state.gpuLiveSub = `${liveMhz} MHz · ${liveBusy.replace(/\s+/g, '')} busy`;
+      else if (liveMhz) state.gpuLiveSub = `${liveMhz} MHz live`;
+      else state.gpuLiveSub = 'MHz';
+
+      const ddrM = metaPart.match(/^DDRCUR=(.+)$/m);
+      if (ddrM && ddrM[1].trim()) {
+        const dKhz = Number(ddrM[1].trim());
+        if (Number.isFinite(dKhz) && dKhz > 0) state.ddrFreq = `${(dKhz / 1000).toFixed(0)} MHz`;
+      }
+
       const flags = [];
       const mgM = metaPart.match(/^MGLRU=(.+)$/m);
       if (mgM && Number(mgM[1].trim()) > 0) flags.push('MGLRU');
@@ -1422,9 +1837,13 @@
       if (tcM && tcM[1].trim()) flags.push(tcM[1].trim().toUpperCase());
       if (flags.length) state.sysFlags = flags.join(' · ');
 
-      parseSavedConf(metaPart);
+      parseSavedConf(metaPart, syncControls);
 
-      const tempPart = metaPart.split('---TEMPS---\n')[1] || '';
+      const c0CapM = metaPart.match(/^CPU0CAP=(.+)$/m);
+      const c4CapM = metaPart.match(/^CPU4CAP=(.+)$/m);
+      const c0SMaxM = metaPart.match(/^CPU0SMAX=(.+)$/m);
+      const c4SMaxM = metaPart.match(/^CPU4SMAX=(.+)$/m);
+
       let maxCpu = null;
       let maxGpu = null;
       tempPart.split('\n').forEach((line) => {
@@ -1440,10 +1859,34 @@
       state.temps = `${maxCpu !== null ? maxCpu.toFixed(0) + '°C' : '--'} / ${maxGpu !== null ? maxGpu.toFixed(0) + '°C' : '--'}`;
 
       if (procPart && procPart !== 'UNLOADED') {
-        parseProcOutput(procPart);
+        parseProcOutput(procPart, syncControls);
       } else {
         state.moduleLoaded = false;
         state.rawProc = '/proc/tapas_tune is not active (module not loaded)';
+        if (!fromPoll) toggleDropdown('ddRaw', true);
+      }
+
+      if (syncControls && c0CapM && c0CapM[1].trim() !== 'NA') {
+        const v = Number(c0CapM[1].trim());
+        if (Number.isFinite(v)) state.cpu0Cap = v >= state.cpu0Bins[0] ? 0 : v;
+      } else if (syncControls && !state.perfMode && c0SMaxM && state.cpu0Bins.length) {
+        const sm = Number(c0SMaxM[1].trim());
+        if (Number.isFinite(sm) && sm > 0 && sm < state.cpu0Bins[0]) state.cpu0Cap = sm;
+      }
+      if (syncControls && c4CapM && c4CapM[1].trim() !== 'NA') {
+        const v = Number(c4CapM[1].trim());
+        if (Number.isFinite(v)) state.cpu4Cap = v >= state.cpu4Bins[0] ? 0 : v;
+      } else if (syncControls && !state.perfMode && c4SMaxM && state.cpu4Bins.length) {
+        const sm = Number(c4SMaxM[1].trim());
+        if (Number.isFinite(sm) && sm > 0 && sm < state.cpu4Bins[0]) state.cpu4Cap = sm;
+      }
+      if (!state.moduleLoaded && state.cpu0Max === '--' && c0SMaxM && c0SMaxM[1].trim()) {
+        const sm = Number(c0SMaxM[1].trim());
+        if (Number.isFinite(sm) && sm > 0) state.cpu0Max = `cap ${(sm / 1000).toFixed(1)} MHz`;
+      }
+      if (!state.moduleLoaded && state.cpu4Max === '--' && c4SMaxM && c4SMaxM[1].trim()) {
+        const sm = Number(c4SMaxM[1].trim());
+        if (Number.isFinite(sm) && sm > 0) state.cpu4Max = `cap ${(sm / 1000).toFixed(1)} MHz`;
       }
 
       state.activePreset = detectPreset();
@@ -1452,16 +1895,15 @@
     }
 
     function render() {
-      const dirty =
-        state.gpuHz !== state.savedGpuHz ||
-        state.uv !== state.savedUv ||
-        state.bypass !== state.savedBypass ||
-        state.perfMode !== state.savedPerfMode ||
-        state.cpuGov !== state.savedCpuGov;
+      const dirty = isDirty();
 
       document.getElementById('appTitle').textContent = `${state.device} OC Tuner`;
       document.getElementById('appSubtitle').textContent = `Performance controller · TanCatTUwU · ${state.kernelVer}`;
       document.getElementById('dirtyBadge').classList.toggle('hidden', !dirty);
+
+      const pollBtn = document.getElementById('autoPollBtn');
+      pollBtn.classList.toggle('active', state.autoPoll);
+      pollBtn.setAttribute('aria-pressed', state.autoPoll ? 'true' : 'false');
 
       const bridgeText = !state.hasKsuBridge
         ? 'Preview Mode'
@@ -1472,21 +1914,31 @@
 
       const mhz = (state.gpuHz / 1e6).toFixed(1);
       document.getElementById('heroGpu').textContent = mhz;
+      document.getElementById('heroGpuLive').textContent = state.gpuLiveSub;
       updateGpuSliderVisual(gpuStepIndex(state.gpuHz), state.gpuHz);
       document.getElementById('heroUv').textContent = state.uv;
       document.getElementById('heroCornerLabel').textContent = CORNER_NAMES[state.uv] || 'CUSTOM';
-      document.getElementById('heroBypass').textContent = state.bypass ? 'Bypassed' : 'Stock';
+      document.getElementById('heroBypass').textContent = !state.bypassSupported ? 'Stock (Locked)' : (state.bypass ? 'Bypassed' : 'Stock');
       document.getElementById('heroTemps').textContent = state.temps;
       document.getElementById('cpuGold').textContent = state.cpu4Max;
       document.getElementById('cpuSilver').textContent = state.cpu0Max;
+      document.getElementById('ddrFreq').textContent = state.ddrFreq;
       document.getElementById('kprobeHits').textContent = state.hits;
       document.getElementById('heroPerfMode').textContent = state.perfMode ? 'Locked' : 'Balanced';
       document.getElementById('heroCpuGov').textContent = state.liveGov || state.cpuGov;
       document.getElementById('heroSysFlags').textContent = state.sysFlags;
-      document.getElementById('bypassSwitch').setAttribute('aria-checked', state.bypass ? 'true' : 'false');
+
+      const bypRow = document.getElementById('bypassRow');
+      const bypBtn = document.getElementById('bypassSwitch');
+      const bypLocked = state.moduleLoaded && !state.bypassSupported;
+      bypRow.classList.toggle('disabled', bypLocked);
+      bypBtn.disabled = bypLocked;
+      bypBtn.setAttribute('aria-checked', state.bypass && !bypLocked ? 'true' : 'false');
       document.getElementById('perfSwitch').setAttribute('aria-checked', state.perfMode ? 'true' : 'false');
 
-      document.getElementById('bypassDesc').innerHTML = state.hasSysfsBypass
+      document.getElementById('bypassDesc').innerHTML = bypLocked
+        ? 'Disabled in this <strong>No-Thermal-Bypass</strong> build (<code>bypass_supported=0</code>).'
+        : state.hasSysfsBypass
         ? 'Overrides cooling clamps via <code>thermal_bypass</code> &amp; kprobes.'
         : 'Uses <code>tapas_tune</code> kprobe hooks (kernel built without <code>thermal_bypass</code> sysfs).';
 
@@ -1496,9 +1948,14 @@
       document.getElementById('presetSummary').textContent = presetText;
       document.getElementById('uvSelectedBadge').textContent = `${state.uv} · ${CORNER_NAMES[state.uv] || 'CUSTOM'}`;
       document.getElementById('govSelectedBadge').textContent = state.perfMode ? 'performance (Lock)' : (state.cpuGov === 'auto' ? `Auto (${state.liveGov})` : state.cpuGov);
+
+      updateCpuSliderVisual(4);
+      updateCpuSliderVisual(0);
+
       document.getElementById('ocGuardBanner').classList.toggle('hidden', state.gpuHz <= 1260000000);
       document.getElementById('ocExtremeBanner').classList.toggle('hidden', state.gpuHz <= 1344000000);
       document.getElementById('procPreview').textContent = state.rawProc || 'Unavailable';
+      document.getElementById('bootLogPreview').textContent = state.bootLog || 'Unavailable';
 
       buildDropdownOptions();
     }

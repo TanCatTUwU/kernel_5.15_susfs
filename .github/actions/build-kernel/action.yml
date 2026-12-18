@@ -87,8 +87,8 @@ runs:
 
         scripts/config --file out/.config \
           --disable LOCALVERSION_AUTO \
-          --set-str LOCALVERSION "-Zepharo-R10-g${SHORT_SHA}" \
-          --enable CFI_PERMISSIVE
+          --set-str LOCALVERSION "-android13-8-Zepharo-R10-g${SHORT_SHA}" \
+          --disable CFI_PERMISSIVE
 
         if [ "${{ inputs.lto_mode }}" = "thin" ]; then
           scripts/config --file out/.config --disable LTO_CLANG_FULL --enable LTO_CLANG_THIN
@@ -101,7 +101,7 @@ runs:
         for flag in KSU KSU_SUSFS BBG CFI_CLANG INIT_ON_ALLOC_DEFAULT_ON LRU_GEN_ENABLED TRANSPARENT_HUGEPAGE_ALWAYS MQ_IOSCHED_SSG TCP_CONG_BBR3 ZRAM_DEF_COMP_LZ4; do
           grep -Fx "CONFIG_${flag}=y" out/.config
         done
-        for off_flag in MITIGATE_SPECTRE_BRANCH_HISTORY; do
+        for off_flag in MITIGATE_SPECTRE_BRANCH_HISTORY CFI_PERMISSIVE; do
           grep -Fx "# CONFIG_${off_flag} is not set" out/.config
         done
 
@@ -122,13 +122,17 @@ runs:
         make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
 
         cp -f out/vmlinux.symvers out/Module.symvers
+        TUNE_CFLAGS="$EXTRA_CFLAGS"
+        if [ "${{ inputs.variant }}" = "no-thermal-bypass" ]; then
+          TUNE_CFLAGS="-DNO_THERMAL_BYPASS $TUNE_CFLAGS"
+        fi
         make -C out M="$PWD/tapas_tune" ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
-          KCFLAGS="$EXTRA_CFLAGS" modules
+          KCFLAGS="$TUNE_CFLAGS" modules
 
         test -s out/arch/arm64/boot/Image
         test -s tapas_tune/tapas_tune.ko
         grep -q '____versions' tapas_tune/tapas_tune.mod.c
-        python3 -c 'from pathlib import Path; b=Path("tapas_tune/tapas_tune.ko").read_bytes(); assert b.startswith(b"\x7fELF") and b"vermagic=5.15.216-Zepharo-R10" in b, "Invalid tapas_tune.ko"'
+        python3 -c 'from pathlib import Path; b=Path("tapas_tune/tapas_tune.ko").read_bytes(); assert b.startswith(b"\x7fELF") and b"vermagic=5.15.227-android13-8-Zepharo-R10" in b, "Invalid tapas_tune.ko"'
 
     - name: Verify Image markers and package artifacts
       shell: bash
@@ -139,7 +143,7 @@ runs:
 
         img = Path("out/arch/arm64/boot/Image").read_bytes()
         assert img[0x38:0x3C] == b"ARM\x64", "Missing ARM64 magic"
-        m = re.search(rb"Linux version 5\.15\.216-Zepharo-R10[^\x00\n]+", img)
+        m = re.search(rb"Linux version 5\.15\.227-android13-8-Zepharo-R10[^\x00\n]+", img)
         assert m, "Missing Linux version banner"
         print("Kernel:", m.group(0).decode("ascii", "replace"))
         for marker in (b"v4.2.0-rc3-", b"v2.4.0\0", b"thermal_bypass"):
@@ -149,7 +153,7 @@ runs:
 
         mkdir -p dist
         VARIANT="${{ inputs.variant }}"
-        cp out/arch/arm64/boot/Image "dist/Image-tapas-5.15.216-zepharo-r10-${VARIANT}"
+        cp out/arch/arm64/boot/Image "dist/Image-tapas-5.15.227-zepharo-r10-${VARIANT}"
         cp tapas_tune/tapas_tune.ko "dist/tapas_tune-${VARIANT}.ko"
 
         git clone --depth=1 -b YASK https://github.com/topnotchfreaks/AnyKernel3.git ak3
