@@ -1,0 +1,219 @@
+name: Build Neko / Inu Kernel
+description: Configure, compile, verify, and package a Neko (thermal-bypass) or Inu (no-thermal-bypass) kernel and tapas_tune KSU module
+
+inputs:
+  variant:
+    description: Kernel variant (thermal-bypass or no-thermal-bypass)
+    required: true
+    type: string
+  lto_mode:
+    description: LLVM LTO mode (thin or full)
+    required: true
+    default: "thin"
+    type: string
+  opt_level:
+    description: Compiler optimization level (O2 or O3)
+    required: true
+    default: "O2"
+    type: string
+  gh_token:
+    description: GitHub token for release API fetch
+    required: true
+    type: string
+
+runs:
+  using: "composite"
+  steps:
+    - name: Configure swap and check runner resources
+      shell: bash
+      run: |
+        sudo swapoff /ci-swapfile 2>/dev/null || true
+        sudo fallocate -l 20G /ci-swapfile
+        sudo chmod 600 /ci-swapfile
+        sudo mkswap /ci-swapfile
+        sudo swapon /ci-swapfile
+        sudo sysctl -w vm.swappiness=80
+        swapon --show
+        free -h
+        df -h
+
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential bc bison flex libssl-dev libelf-dev dwarves \
+          cpio zip unzip zstd xz-utils python3 \
+          gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+          curl ca-certificates
+
+    - name: Fetch Greenforce Clang 24
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh_token }}
+      run: |
+        URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          https://api.github.com/repos/greenforce-project/greenforce_clang/releases/latest \
+          | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if a['name'].endswith('.tar.gz')))")
+        echo "Downloading $URL"
+        mkdir -p "$RUNNER_TEMP/clang"
+        curl -fsSL "$URL" -o "$RUNNER_TEMP/clang.tar.gz"
+        tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$RUNNER_TEMP/clang"
+        rm -f "$RUNNER_TEMP/clang.tar.gz"
+        if [ -x "$RUNNER_TEMP/clang/bin/clang" ]; then
+          CLANG_BIN="$RUNNER_TEMP/clang/bin"
+        else
+          CLANG_BIN=$(dirname "$(find "$RUNNER_TEMP/clang" -maxdepth 3 -name clang -xtype f | head -n1)")
+        fi
+        test -x "$CLANG_BIN/clang"
+        echo "$CLANG_BIN" >> "$GITHUB_PATH"
+        "$CLANG_BIN/clang" --version
+        "$CLANG_BIN/ld.lld" --version
+        pahole --version
+
+    - name: Configure kernel (${{ inputs.variant }})
+      shell: bash
+      run: |
+        command -v clang
+        SHORT_SHA=$(git rev-parse --short=12 HEAD)
+        if [ "${{ inputs.variant }}" = "no-thermal-bypass" ]; then
+          EDITION="Inu"
+          EDITION_LOWER="inu"
+          sed -i 's/bool tapas_thermal_bypass = true;/bool tapas_thermal_bypass = false;/' kernel/power/qos.c
+        else
+          EDITION="Neko"
+          EDITION_LOWER="neko"
+          grep -q 'bool tapas_thermal_bypass = true;' kernel/power/qos.c
+        fi
+        {
+          echo "EDITION=${EDITION}"
+          echo "EDITION_LOWER=${EDITION_LOWER}"
+        } >> "$GITHUB_ENV"
+
+        mkdir -p out
+        cp kernel.config out/.config
+
+        scripts/config --file out/.config \
+          --disable LOCALVERSION_AUTO \
+          --set-str LOCALVERSION "-android13-8-${EDITION}-g${SHORT_SHA}" \
+          --disable CFI_PERMISSIVE
+
+        if [ "${{ inputs.lto_mode }}" = "thin" ]; then
+          scripts/config --file out/.config --disable LTO_CLANG_FULL --enable LTO_CLANG_THIN
+        else
+          scripts/config --file out/.config --disable LTO_CLANG_THIN --enable LTO_CLANG_FULL
+        fi
+
+        make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+        for flag in KSU KSU_SUSFS KSU_SUSFS_PRIORITY_UID_FILTER BBG CFI_CLANG INIT_ON_ALLOC_DEFAULT_ON LRU_GEN_ENABLED TRANSPARENT_HUGEPAGE_ALWAYS MQ_IOSCHED_SSG TCP_CONG_BBR3 NET_SCH_DEFAULT DEFAULT_FQ ZRAM_DEF_COMP_LZ4; do
+          grep -Fx "CONFIG_${flag}=y" out/.config
+        done
+        for off_flag in MITIGATE_SPECTRE_BRANCH_HISTORY CFI_PERMISSIVE; do
+          grep -Fx "# CONFIG_${off_flag} is not set" out/.config
+        done
+
+    - name: Build kernel Image and tapas_tune.ko
+      shell: bash
+      run: |
+        EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-default-const-init-unsafe -Wno-uninitialized-const-pointer -Wno-implicit-function-declaration -Wno-sometimes-uninitialized"
+        if [ "${{ inputs.opt_level }}" = "O3" ]; then
+          EXTRA_CFLAGS="-O3 $EXTRA_CFLAGS"
+        fi
+
+        export KBUILD_BUILD_USER=builder
+        export KBUILD_BUILD_HOST="${EDITION_LOWER}-ci"
+
+        nice -n 10 ionice -c 2 -n 7 make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          KCFLAGS="$EXTRA_CFLAGS" -j"$(nproc)" Image modules
+
+        make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- modules_prepare
+
+        cp -f out/vmlinux.symvers out/Module.symvers
+        TUNE_CFLAGS="$EXTRA_CFLAGS"
+        if [ "${{ inputs.variant }}" = "no-thermal-bypass" ]; then
+          TUNE_CFLAGS="-DNO_THERMAL_BYPASS $TUNE_CFLAGS"
+        fi
+        make -C out M="$PWD/tapas_tune" ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          KCFLAGS="$TUNE_CFLAGS" modules
+
+        test -s out/arch/arm64/boot/Image
+        test -s tapas_tune/tapas_tune.ko
+        grep -q '____versions' tapas_tune/tapas_tune.mod.c
+        python3 -c 'import os; from pathlib import Path; ed=os.environ["EDITION"]; b=Path("tapas_tune/tapas_tune.ko").read_bytes(); assert b.startswith(b"\x7fELF") and f"vermagic=5.15.227-android13-8-{ed}".encode() in b, "Invalid tapas_tune.ko"'
+
+    - name: Verify Image markers and package artifacts
+      shell: bash
+      run: |
+        python3 - <<'PY'
+        import os
+        import re
+        from pathlib import Path
+
+        edition = os.environ["EDITION"]
+        img = Path("out/arch/arm64/boot/Image").read_bytes()
+        assert img[0x38:0x3C] == b"ARM\x64", "Missing ARM64 magic"
+        m = re.search(rf"Linux version 5\.15\.227-android13-8-{re.escape(edition)}[^\x00\n]+".encode(), img)
+        assert m, f"Missing Linux version banner for {edition}"
+        print("Kernel:", m.group(0).decode("ascii", "replace"))
+        for marker in (b"v1.0.0-fa2d5e6d@BakaSU", b"v2.4.0\0", b"thermal_bypass"):
+            assert marker in img, f"Missing marker {marker!r}"
+        print("Image verification passed:", len(img), "bytes")
+        PY
+
+        mkdir -p dist
+        VARIANT="${{ inputs.variant }}"
+        cp out/arch/arm64/boot/Image "dist/Image-tapas-5.15.227-${EDITION_LOWER}"
+        cp tapas_tune/tapas_tune.ko "dist/tapas_tune-${EDITION_LOWER}.ko"
+
+        git clone --depth=1 -b YASK https://github.com/topnotchfreaks/AnyKernel3.git ak3
+        rm -rf ak3/.git
+        cp out/arch/arm64/boot/Image ak3/Image.ksu
+        sed -i "s/^kernel\.string=.*/kernel.string=${EDITION} 5.15.227 (tapas) by TanCatTUwU/" ak3/anykernel.sh
+        (cd ak3 && zip -r9 "$GITHUB_WORKSPACE/dist/AnyKernel3-${EDITION}-tapas.zip" .)
+
+        MOD_VER=$(awk -F= '$1=="version"{print $2}' tapas_oc/module.prop | tr -d '\r')
+        mkdir -p ksu_stage
+        cp -r tapas_oc/* ksu_stage/
+        cp tapas_tune/tapas_tune.ko ksu_stage/tapas_tune.ko
+        rm -f ksu_stage/install_ksu.sh ksu_stage/.saved_*
+        sed -i 's/\r$//' ksu_stage/module.prop ksu_stage/config.conf ksu_stage/service.sh ksu_stage/perf.sh
+        chmod 0755 ksu_stage/service.sh ksu_stage/perf.sh
+        if [ "$VARIANT" = "no-thermal-bypass" ]; then
+          sed -i 's/^BYPASS=.*/BYPASS=0/' ksu_stage/config.conf
+        else
+          sed -i 's/^BYPASS=.*/BYPASS=1/' ksu_stage/config.conf
+        fi
+        KSU_ZIP="tapas_oc-ksu-${MOD_VER}-${EDITION_LOWER}.zip"
+        (cd ksu_stage && zip -r9 "$GITHUB_WORKSPACE/dist/${KSU_ZIP}" .)
+
+        (cd dist && sha256sum * > "SHA256SUMS-${EDITION_LOWER}.txt")
+        cat "dist/SHA256SUMS-${EDITION_LOWER}.txt"
+
+        SHORT_SHA=$(git rev-parse --short=12 HEAD)
+        if [ "$VARIANT" = "no-thermal-bypass" ]; then
+          THERMAL_DESC="Stock thermal limits (\`NO_THERMAL_BYPASS\`, \`BYPASS=0\`)"
+        else
+          THERMAL_DESC="Thermal bypass enabled (\`thermal_bypass=1\`, \`BYPASS=1\`, single GPU QoS kprobe)"
+        fi
+        {
+          echo "## ${EDITION} 5.15.227 (\`tapas\` / SM6225-AD)"
+          echo ""
+          echo "| Field | Value |"
+          echo "| --- | --- |"
+          echo "| **Edition** | **${EDITION}** (${THERMAL_DESC}) |"
+          echo "| **Kernel Banner** | \`Linux version 5.15.227-android13-8-${EDITION}-g${SHORT_SHA}\` |"
+          echo "| **Build** | \`${{ inputs.lto_mode }}\` LTO · \`-${{ inputs.opt_level }}\` · Enforcing CFI · [CI Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) |"
+          echo "| **Root & Stealth** | Inline **BakaSU v1.0.0** (\`35348\` / UAPI \`7\`) · **SUSFS v2.4.0** · **Baseband Guard** |"
+          echo "| **Companion Module** | \`${KSU_ZIP}\` (Performance controller \`${MOD_VER}\`) |"
+          echo ""
+          echo "### Highlights"
+          echo "- **CPU / GPU & Memory**: \`2803.2 MHz\` Gold / \`1900.8 MHz\` Silver ceiling locks, Adreno 610 \`1260 MHz @ 384\` UV default (tested up to \`1478.4 MHz\`), sorted \`oc_ftbl\` + PLL/regulator transition fix, MGLRU, \`THP=always\`, \`ssg\`, and \`lz4\` ZRAM."
+          echo "- **Networking & Compatibility**: \`TCP BBRv3\` with boot-time \`fq\` default qdisc, preserved \`CONFIG_DEBUG_INFO_BTF_MODULES=y\` vendor ABI, and \`webview_zygote\` / \`app_zygote\` SUSFS isolation exemption."
+          echo "- **Notes**: Flash \`AnyKernel3-${EDITION}-tapas.zip\` (or repack \`Image-tapas-5.15.227-${EDITION_LOWER}\`) and install \`${KSU_ZIP}\` in your KernelSU manager. Always back up \`boot\` before flashing."
+          echo ""
+          echo "### Checksums (SHA-256)"
+          echo "\`\`\`text"
+          cat "dist/SHA256SUMS-${EDITION_LOWER}.txt"
+          echo "\`\`\`"
+        } > "dist/RELEASE_NOTES-${EDITION_LOWER}.md"
