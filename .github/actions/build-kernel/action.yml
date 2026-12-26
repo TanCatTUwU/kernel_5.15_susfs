@@ -106,7 +106,7 @@ runs:
 
         make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-        for flag in KSU KSU_SUSFS KSU_SUSFS_PRIORITY_UID_FILTER BBG CFI_CLANG INIT_ON_ALLOC_DEFAULT_ON LRU_GEN_ENABLED TRANSPARENT_HUGEPAGE_ALWAYS MQ_IOSCHED_SSG TCP_CONG_BBR3 NET_SCH_DEFAULT DEFAULT_FQ ZRAM_DEF_COMP_LZ4; do
+        for flag in KSU KSU_SUSFS KSU_SUSFS_PRIORITY_UID_FILTER BBG CFI_CLANG INIT_ON_ALLOC_DEFAULT_ON LRU_GEN_ENABLED TRANSPARENT_HUGEPAGE_ALWAYS MQ_IOSCHED_SSG TCP_CONG_BBR3 NET_SCH_DEFAULT DEFAULT_FQ ZRAM_DEF_COMP_LZ4 ZRAM_WRITEBACK NTFS3_FS NTFS3_LZX_XPRESS; do
           grep -Fx "CONFIG_${flag}=y" out/.config
         done
         for off_flag in MITIGATE_SPECTRE_BRANCH_HISTORY CFI_PERMISSIVE; do
@@ -167,9 +167,54 @@ runs:
         cp tapas_tune/tapas_tune.ko "dist/tapas_tune-${EDITION_LOWER}.ko"
 
         git clone --depth=1 -b YASK https://github.com/topnotchfreaks/AnyKernel3.git ak3
-        rm -rf ak3/.git
-        cp out/arch/arm64/boot/Image ak3/Image.ksu
-        sed -i "s/^kernel\.string=.*/kernel.string=${EDITION} 5.15.227 (tapas) by TanCatTUwU/" ak3/anykernel.sh
+        rm -rf ak3/.git ak3/.github
+        cp out/arch/arm64/boot/Image ak3/Image
+        cat <<'EOF' > ak3/anykernel.sh
+        ### AnyKernel3 Ramdisk Mod Script
+        ## osm0sis @ xda-developers
+
+        ### AnyKernel setup
+        properties() { '
+        kernel.string=@EDITION@ 5.15.227 (tapas) by TanCatTUwU
+        do.devicecheck=1
+        do.modules=0
+        do.systemless=0
+        do.cleanup=1
+        do.cleanuponabort=0
+        device.name1=tapas
+        device.name2=topaz
+        device.name3=sapphiren
+        device.name4=sapphire
+        supported.versions=13-17
+        supported.patchlevels=
+        supported.vendorpatchlevels=
+        '; }
+
+        ### AnyKernel install
+        block=boot
+        is_slot_device=auto
+        ramdisk_compression=auto
+        patch_vbmeta_flag=auto
+        no_magisk_check=1
+
+        . tools/ak3-core.sh
+
+        if [ ! -f "$AKHOME/Image" ]; then
+          abort "Kernel image missing: Image"
+        fi
+
+        if [ -L "/dev/block/bootdevice/by-name/init_boot_a" -o -L "/dev/block/by-name/init_boot_a" ]; then
+          split_boot
+          flash_boot
+        else
+          dump_boot
+          write_boot
+        fi
+        EOF
+        sed -i "s/@EDITION@/${EDITION}/" ak3/anykernel.sh
+        chmod 0755 ak3/anykernel.sh
+        grep -Fq '$AKHOME/Image' ak3/anykernel.sh
+        grep -q 'flash_boot' ak3/anykernel.sh
         (cd ak3 && zip -r9 "$GITHUB_WORKSPACE/dist/AnyKernel3-${EDITION}-tapas.zip" .)
 
         MOD_VER=$(awk -F= '$1=="version"{print $2}' tapas_oc/module.prop | tr -d '\r')
@@ -208,7 +253,7 @@ runs:
           echo "| **Companion Module** | \`${KSU_ZIP}\` (Performance controller \`${MOD_VER}\`) |"
           echo ""
           echo "### Highlights"
-          echo "- **CPU / GPU & Memory**: \`2803.2 MHz\` Gold / \`1900.8 MHz\` Silver ceiling locks, Adreno 610 \`1260 MHz @ 384\` UV default (tested up to \`1478.4 MHz\`), sorted \`oc_ftbl\` + PLL/regulator transition fix, MGLRU, \`THP=always\`, \`ssg\`, and \`lz4\` ZRAM."
+          echo "- **CPU / GPU & Memory**: \`2803.2 MHz\` Gold / \`1900.8 MHz\` Silver ceiling locks, Adreno 610 \`1260 MHz @ 384\` UV default (tested up to \`1478.4 MHz\`), sorted \`oc_ftbl\` + PLL/regulator transition fix, MGLRU, \`THP=always\`, \`ssg\`, \`lz4\` ZRAM (\`CONFIG_ZRAM_WRITEBACK=y\`), and built-in \`ntfs3\` (\`LZX\`/\`XPRESS\`)."
           echo "- **Networking & Compatibility**: \`TCP BBRv3\` with boot-time \`fq\` default qdisc, preserved \`CONFIG_DEBUG_INFO_BTF_MODULES=y\` vendor ABI, and \`webview_zygote\` / \`app_zygote\` SUSFS isolation exemption."
           echo "- **Notes**: Flash \`AnyKernel3-${EDITION}-tapas.zip\` (or repack \`Image-tapas-5.15.227-${EDITION_LOWER}\`) and install \`${KSU_ZIP}\` in your KernelSU manager. Always back up \`boot\` before flashing."
           echo ""

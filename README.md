@@ -29,7 +29,7 @@ Custom **Linux 5.15.227** kernel for **Redmi Note 12 4G (`tapas` / SM6225-AD)**,
 - **CPU / GPU Control (`Neko` / `tapas_tune` + `tapas_oc` v1.3)**:
   - Built-in `/sys/kernel/tapas_oc/{thermal_bypass,cpu0_max_khz,cpu4_max_khz}` hooks (`2803.2 MHz` Gold / `1900.8 MHz` Silver) without hot-path kprobes.
   - Adreno 610 `1260 MHz @ 384` undervolt default and verified overclocking up to `1478.4 MHz` (`1800 MHz` PLL limit), managed through the `tapas_oc` Material 3 KernelSU WebUI.
-- **Scheduler, Memory & Network Stack**: MGLRU (`CONFIG_LRU_GEN_ENABLED=y`), `THP=always`, `schedhorizon`, `ssg` I/O, `lz4` ZRAM, `BBRv3` with default `fq` qdisc (`CONFIG_DEFAULT_FQ=y`), runtime `init_on_alloc` disabled, Spectre BHB off, and writable `rcutree.enable_rcu_lazy`.
+- **Scheduler, Memory & Network Stack**: MGLRU (`CONFIG_LRU_GEN_ENABLED=y`), `THP=always`, `schedhorizon`, `ssg` I/O, `lz4` ZRAM with writeback support (`CONFIG_ZRAM_WRITEBACK=y`), built-in `ntfs3` (`LZX`/`XPRESS`) & `exfat`, `BBRv3` with default `fq` qdisc (`CONFIG_DEFAULT_FQ=y`), runtime `init_on_alloc` disabled, Spectre BHB off, and writable `rcutree.enable_rcu_lazy`.
 
 ---
 
