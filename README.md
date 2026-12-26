@@ -67,7 +67,7 @@ make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 ## Build
 
 ```bash
-EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-default-const-init-unsafe -Wno-uninitialized-const-pointer -Wno-implicit-function-declaration -Wno-sometimes-uninitialized"
+EXTRA_CFLAGS="-Wno-unknown-warning-option -Wno-unsequenced-volatile -Wno-default-const-init-unsafe -Wno-uninitialized-const-pointer -Wno-implicit-function-declaration -Wno-sometimes-uninitialized"
 
 # 1. Kernel Image & in-tree modules
 make -C . O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- \
